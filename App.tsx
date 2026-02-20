@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import {
   GestureHandlerRootView,
@@ -22,10 +22,12 @@ import { Timer } from './src/components/Timer';
 import { MoveHistoryPanel } from './src/components/MoveHistoryPanel';
 import { AnalysisPanel } from './src/components/AnalysisPanel';
 import { DailyPuzzleSheet } from './src/components/DailyPuzzleSheet';
+import { StreakFlame } from './src/components/StreakFlame';
 import { useChessLogic } from './src/hooks/useChessLogic';
 import { useDailyPuzzle } from './src/hooks/useDailyPuzzle';
 import { useZenModeStore } from './src/stores/zenModeStore';
 import { useChessStore } from './src/stores/chessStore';
+import { usePlayerStatsStore } from './src/stores/playerStatsStore';
 import { colors } from './src/theme';
 import { Chess } from 'chess.js';
 
@@ -75,9 +77,42 @@ function GameScreen() {
   const { width: screenWidth } = useWindowDimensions();
 
   // Normal chess logic
-  const { board, move, isGameOver } = useChessLogic();
+  const { board, move, isGameOver, isCheckmate } = useChessLogic();
   const { isZenMode } = useZenModeStore();
   const resetGame = useChessStore(s => s.resetGame);
+  const currentTurn = useChessStore(s => s.game.turn());
+
+  // Player stats
+  const { streak, initStats, recordLogin, recordGameResult } = usePlayerStatsStore();
+
+  // Init stats & record today's login once on mount
+  useEffect(() => {
+    initStats().then(() => recordLogin());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Track whether we already recorded this game's result (avoid double-counting)
+  const gameResultRecorded = useRef(false);
+
+  useEffect(() => {
+    if (isGameOver && !gameResultRecorded.current) {
+      gameResultRecorded.current = true;
+      // Determine outcome from white's perspective (currentTurn flipped after last move)
+      // currentTurn is the side whose turn it is — they just got mated / it's their move in a draw
+      let outcome: 'win' | 'loss' | 'draw';
+      if (isCheckmate) {
+        // The side to move is in checkmate → they lost
+        outcome = currentTurn === 'w' ? 'loss' : 'win';
+      } else {
+        outcome = 'draw';
+      }
+      // Accuracy unknown without engine analysis; pass 0 so it doesn't skew average
+      recordGameResult(outcome, 0);
+    }
+    if (!isGameOver) {
+      gameResultRecorded.current = false;
+    }
+  }, [isGameOver, isCheckmate, currentTurn, recordGameResult]);
 
   // Puzzle logic
   const {
@@ -231,6 +266,10 @@ function GameScreen() {
               locked={isPuzzleMode && !isSolved}
               highlightSquares={highlightSquares}
             />
+            {/* Streak flame — top-right corner, above board */}
+            <View style={styles.flameBadge} pointerEvents="none">
+              <StreakFlame streak={streak} />
+            </View>
           </View>
         </View>
       </GestureDetector>
@@ -280,6 +319,13 @@ const styles = StyleSheet.create({
   boardContainer: {
     flex: 1,
     justifyContent: 'center',
+    alignItems: 'center',
+  },
+  flameBadge: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    zIndex: 10,
     alignItems: 'center',
   },
   panelContainer: {
