@@ -21,6 +21,7 @@
     "react-native": "0.84.0",
     "react-native-gesture-handler": "^2.30.0",
     "react-native-haptic-feedback": "^2.3.3",
+    "react-native-iap": "^14.7.12",
     "react-native-reanimated": "^4.2.2",
     "react-native-safe-area-context": "^5.5.2",
     "react-native-stockfish-chess-engine": "^0.1.5",
