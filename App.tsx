@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
-import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import {
   GestureHandlerRootView,
   Gesture,
@@ -28,6 +28,9 @@ import { useDailyPuzzle } from './src/hooks/useDailyPuzzle';
 import { useZenModeStore } from './src/stores/zenModeStore';
 import { useChessStore } from './src/stores/chessStore';
 import { usePlayerStatsStore } from './src/stores/playerStatsStore';
+import { useAIPersonalityStore } from './src/stores/aiPersonalityStore';
+import { AIPersonalitySelector } from './src/components/AIPersonalitySelector';
+import { getPersonality } from './src/config/personalities';
 import { colors } from './src/theme';
 import { Chess } from 'chess.js';
 
@@ -85,9 +88,15 @@ function GameScreen() {
   // Player stats
   const { streak, initStats, recordLogin, recordGameResult } = usePlayerStatsStore();
 
-  // Init stats & record today's login once on mount
+  // AI personality
+  const { selected: selectedPersonality, initPersonality } = useAIPersonalityStore();
+  const [showPersonalitySelector, setShowPersonalitySelector] = useState(false);
+  const activePersonality = getPersonality(selectedPersonality);
+
+  // Init stats, login, and AI personality on mount
   useEffect(() => {
     initStats().then(() => recordLogin());
+    initPersonality();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -281,6 +290,30 @@ function GameScreen() {
 
       {/* Daily Puzzle bottom sheet */}
       <DailyPuzzleSheet />
+
+      {/* AI Personality floating button — top-left */}
+      <TouchableOpacity
+        style={[
+          styles.aiBtn,
+          { borderColor: activePersonality.accentColor },
+        ]}
+        onPress={() => setShowPersonalitySelector(true)}
+        activeOpacity={0.8}
+      >
+        <Text style={styles.aiBtnIcon}>🤖</Text>
+        <Text
+          style={[styles.aiBtnLabel, { color: activePersonality.accentColor }]}
+          numberOfLines={1}
+        >
+          AI
+        </Text>
+      </TouchableOpacity>
+
+      {/* AI Personality selector modal */}
+      <AIPersonalitySelector
+        visible={showPersonalitySelector}
+        onClose={() => setShowPersonalitySelector(false)}
+      />
     </View>
   );
 }
@@ -327,6 +360,33 @@ const styles = StyleSheet.create({
     right: 12,
     zIndex: 10,
     alignItems: 'center',
+  },
+  aiBtn: {
+    position: 'absolute',
+    top: 12,
+    left: 12,
+    zIndex: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 2,
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    backgroundColor: colors.background.cream,
+    shadowColor: colors.border.slate,
+    shadowOffset: { width: 3, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 5,
+  },
+  aiBtnIcon: {
+    fontSize: 16,
+  },
+  aiBtnLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.5,
   },
   panelContainer: {
     position: 'absolute',
