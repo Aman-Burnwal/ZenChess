@@ -3,10 +3,9 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Canvas, RoundedRect, Rect, Group } from '@shopify/react-native-skia';
 import { colors } from '../theme';
 import { DraggablePiece } from './DraggablePiece';
+import { getThemeById, type PieceTheme } from '../config/pieceThemes';
 
 const BOARD_SIZE = 8;
-const LIGHT_SQUARE = '#F5F0E8';
-const DARK_SQUARE = '#8B9BB4';
 const BORDER_COLOR = colors.border.slate;
 const BORDER_WIDTH = 2;
 
@@ -15,16 +14,18 @@ interface SquareProps {
   y: number;
   size: number;
   isLight: boolean;
+  lightColor: string;
+  darkColor: string;
 }
 
-const Square: React.FC<SquareProps> = ({ x, y, size, isLight }) => {
+const Square: React.FC<SquareProps> = ({ x, y, size, isLight, lightColor, darkColor }) => {
   return (
     <Rect
       x={x}
       y={y}
       width={size}
       height={size}
-      color={isLight ? LIGHT_SQUARE : DARK_SQUARE}
+      color={isLight ? lightColor : darkColor}
     />
   );
 };
@@ -42,6 +43,8 @@ interface GameBoardProps {
   locked?: boolean;
   /** Chess squares to highlight, e.g. ['e2', 'e4'] for last-move indication */
   highlightSquares?: string[];
+  /** Active piece + board colour theme (defaults to 'classic') */
+  theme?: PieceTheme;
 }
 
 const FILE_LABELS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
@@ -60,7 +63,9 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   onMove,
   locked = false,
   highlightSquares = [],
+  theme,
 }) => {
+  const activeTheme = theme ?? getThemeById('classic');
   const { width: screenWidth } = useWindowDimensions();
   const boardSize = screenWidth;
   const squareSize = boardSize / BOARD_SIZE;
@@ -76,11 +81,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           y: rank * squareSize + BORDER_WIDTH,
           size: squareSize,
           isLight,
+          lightColor: activeTheme.boardLightColor,
+          darkColor: activeTheme.boardDarkColor,
         });
       }
     }
     return result;
-  }, [squareSize]);
+  }, [squareSize, activeTheme]);
 
   const highlightRects = useMemo(() => {
     return highlightSquares.map(sq => {
@@ -98,11 +105,15 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     const x = file * squareSize + BORDER_WIDTH;
     const y = rank * squareSize + BORDER_WIDTH;
     const PieceComponent = getPieceComponent(piece.type, piece.color);
+    const pieceColor =
+      piece.color === 'white'
+        ? activeTheme.lightPieceColor
+        : activeTheme.darkPieceColor;
 
     return (
       <DraggablePiece
         key={piece.square}
-        piece={<PieceComponent size={squareSize * 0.85} />}
+        piece={<PieceComponent size={squareSize * 0.85} color={pieceColor} />}
         x={x}
         y={y}
         size={squareSize}
@@ -139,6 +150,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             y={square.y}
             size={square.size}
             isLight={square.isLight}
+            lightColor={square.lightColor}
+            darkColor={square.darkColor}
           />
         ))}
         {/* Last-move / puzzle highlight overlays */}
@@ -162,7 +175,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 const getPieceComponent = (
   type: string,
   color: 'white' | 'black',
-): React.FC<{ size: number }> => {
+): React.FC<{ size: number; color?: string }> => {
   const pieces = {
     white: {
       k: require('./pieces/WhiteKing').WhiteKing,

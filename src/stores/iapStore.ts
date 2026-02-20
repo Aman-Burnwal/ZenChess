@@ -13,6 +13,7 @@ import {
   restoreSupporter,
   loadSupporterStatus,
   setupPurchaseListeners,
+  ErrorCode,
   SUPPORTER_PRODUCT_ID,
 } from '../services/iapService';
 import type { PurchaseError } from 'react-native-iap';
@@ -79,7 +80,7 @@ export const useIAPStore = create<IAPState>((set, get) => ({
         // Only surface errors that aren't USER_CANCELLED
         const msg = err.message ?? 'Purchase failed';
         const isCancel =
-          err.code === 'E_USER_CANCELLED' ||
+          err.code === ErrorCode.UserCancelled ||
           (err.message ?? '').toLowerCase().includes('cancel');
         set({
           isLoading: false,

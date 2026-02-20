@@ -23,12 +23,17 @@ import { MoveHistoryPanel } from './src/components/MoveHistoryPanel';
 import { AnalysisPanel } from './src/components/AnalysisPanel';
 import { DailyPuzzleSheet } from './src/components/DailyPuzzleSheet';
 import { StreakFlame } from './src/components/StreakFlame';
+import { SupportButton } from './src/components/SupportButton';
+import { SupporterBadge } from './src/components/SupporterBadge';
+import { PieceThemeSelector } from './src/components/PieceThemeSelector';
 import { useChessLogic } from './src/hooks/useChessLogic';
 import { useDailyPuzzle } from './src/hooks/useDailyPuzzle';
 import { useZenModeStore } from './src/stores/zenModeStore';
 import { useChessStore } from './src/stores/chessStore';
 import { usePlayerStatsStore } from './src/stores/playerStatsStore';
 import { useAIPersonalityStore } from './src/stores/aiPersonalityStore';
+import { useIAPStore } from './src/stores/iapStore';
+import { usePieceThemeStore } from './src/stores/pieceThemeStore';
 import { AIPersonalitySelector } from './src/components/AIPersonalitySelector';
 import { getPersonality } from './src/config/personalities';
 import { colors } from './src/theme';
@@ -88,15 +93,25 @@ function GameScreen() {
   // Player stats
   const { streak, initStats, recordLogin, recordGameResult } = usePlayerStatsStore();
 
+  // IAP + piece themes
+  const { init: initIAP, isSupporter, teardown: teardownIAP } = useIAPStore();
+  const { initTheme, activeTheme } = usePieceThemeStore();
+  const [showThemeSelector, setShowThemeSelector] = useState(false);
+
   // AI personality
   const { selected: selectedPersonality, initPersonality } = useAIPersonalityStore();
   const [showPersonalitySelector, setShowPersonalitySelector] = useState(false);
   const activePersonality = getPersonality(selectedPersonality);
 
-  // Init stats, login, and AI personality on mount
+  // Init stats, login, IAP, themes, and AI personality on mount
   useEffect(() => {
     initStats().then(() => recordLogin());
     initPersonality();
+    initIAP();
+    initTheme();
+    return () => {
+      teardownIAP();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -274,10 +289,15 @@ function GameScreen() {
               onMove={handleMove}
               locked={isPuzzleMode && !isSolved}
               highlightSquares={highlightSquares}
+              theme={activeTheme}
             />
-            {/* Streak flame — top-right corner, above board */}
+            {/* Streak flame — top-right corner */}
             <View style={styles.flameBadge} pointerEvents="none">
               <StreakFlame streak={streak} />
+            </View>
+            {/* Supporter badge — below streak flame */}
+            <View style={styles.supporterBadgePos} pointerEvents="none">
+              <SupporterBadge visible={isSupporter} />
             </View>
           </View>
         </View>
@@ -309,11 +329,30 @@ function GameScreen() {
         </Text>
       </TouchableOpacity>
 
+      {/* Piece theme button — top-left, below AI button */}
+      <TouchableOpacity
+        style={styles.themeBtn}
+        onPress={() => setShowThemeSelector(true)}
+        activeOpacity={0.8}
+        accessibilityLabel="Change piece theme"
+      >
+        <Text style={styles.themeBtnIcon}>🎨</Text>
+      </TouchableOpacity>
+
       {/* AI Personality selector modal */}
       <AIPersonalitySelector
         visible={showPersonalitySelector}
         onClose={() => setShowPersonalitySelector(false)}
       />
+
+      {/* Piece theme selector */}
+      <PieceThemeSelector
+        visible={showThemeSelector}
+        onClose={() => setShowThemeSelector(false)}
+      />
+
+      {/* Support button — bottom-left, transparent */}
+      <SupportButton />
     </View>
   );
 }
@@ -396,6 +435,34 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background.cream,
     borderTopWidth: 2,
     borderTopColor: colors.border.slate,
+  },
+  // Supporter badge — below streak flame (top-right)
+  supporterBadgePos: {
+    position: 'absolute',
+    top: 50,
+    right: 12,
+    zIndex: 10,
+  },
+  // Piece theme button — below AI button (top-left)
+  themeBtn: {
+    position: 'absolute',
+    top: 62,
+    left: 12,
+    zIndex: 10,
+    borderWidth: 2,
+    borderColor: colors.border.slate,
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    backgroundColor: colors.background.cream,
+    shadowColor: colors.border.slate,
+    shadowOffset: { width: 3, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 5,
+  },
+  themeBtnIcon: {
+    fontSize: 16,
   },
 });
 

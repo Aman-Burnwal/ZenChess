@@ -1,22 +1,22 @@
 /**
  * iapService.ts
- * Low-level wrapper around react-native-iap for the supporter_unlock product.
+ * Wrapper around react-native-iap v14 (Nitro-based) for the supporter_unlock product.
  */
 
 import {
   initConnection,
   endConnection,
-  getProducts,
+  fetchProducts,
   requestPurchase,
   getAvailablePurchases,
   purchaseUpdatedListener,
   purchaseErrorListener,
   finishTransaction,
-  type ProductPurchase,
+  ErrorCode,
+  type Purchase,
   type PurchaseError,
 } from 'react-native-iap';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { EmitterSubscription } from 'react-native';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -53,83 +53,84 @@ export const initIAP = async (): Promise<boolean> => {
   }
 };
 
-export const endIAP = (): void => {
-  endConnection();
+export const endIAP = async (): Promise<void> => {
+  try {
+    await endConnection();
+  } catch {
+    // best-effort
+  }
 };
 
-// ─── Product info ──────────────────────────────────────────────────────────
+// ─── Product info ─────────────────────────────────────────────────────────────
 
 /** Returns the localised price string, e.g. '$1.99', or null on failure. */
 export const fetchProductPrice = async (): Promise<string | null> => {
   try {
-    const products = await getProducts({ skus: [SUPPORTER_PRODUCT_ID] });
-    const p = products.find(prod => prod.productId === SUPPORTER_PRODUCT_ID);
-    return p?.localizedPrice ?? null;
+    const products = await fetchProducts({ skus: [SUPPORTER_PRODUCT_ID] });
+    // v14: products use `id` (not productId) and `displayPrice` (not localizedPrice)
+    const p = products?.find(prod => prod.id === SUPPORTER_PRODUCT_ID);
+    return p?.displayPrice ?? null;
   } catch {
     return null;
   }
 };
 
-// ─── Purchase ─────────────────────────────────────────────────────────────
+// ─── Purchase ─────────────────────────────────────────────────────────────────
 
-/** Triggers the native purchase sheet. Resolves true on success, false on failure/cancel. */
-export const purchaseSupporter = async (): Promise<boolean> => {
-  try {
-    await requestPurchase({ skus: [SUPPORTER_PRODUCT_ID] });
-    // Result handled via purchase listener in setupPurchaseListeners
-    return true;
-  } catch {
-    return false;
-  }
+/** Triggers the native purchase sheet. Result is handled asynchronously via the listener. */
+export const purchaseSupporter = async (): Promise<void> => {
+  await requestPurchase({
+    request: {
+      android: { skus: [SUPPORTER_PRODUCT_ID] },
+      ios: { sku: SUPPORTER_PRODUCT_ID },
+    },
+    type: 'in-app',
+  });
 };
 
-// ─── Restore ─────────────────────────────────────────────────────────────
+// ─── Restore ─────────────────────────────────────────────────────────────────
 
 /** Returns true if the user has a previous purchase of supporter_unlock. */
 export const restoreSupporter = async (): Promise<boolean> => {
-  try {
-    const purchases = await getAvailablePurchases();
-    const found = purchases.some(p => p.productId === SUPPORTER_PRODUCT_ID);
-    if (found) {
-      await saveSupporterStatus(true);
-    }
-    return found;
-  } catch {
-    return false;
+  const purchases = await getAvailablePurchases();
+  const found = purchases.some(p => p.productId === SUPPORTER_PRODUCT_ID || (p as any).id === SUPPORTER_PRODUCT_ID);
+  if (found) {
+    await saveSupporterStatus(true);
   }
+  return found;
 };
 
 // ─── Listeners ───────────────────────────────────────────────────────────────
 
 /**
  * Set up purchase-updated and purchase-error listeners.
- * Call once after initIAP(); call the returned cleanup on app unmount.
- *
- * @param onSuccess called when a purchase is confirmed; store should update isSupporter
- * @param onError   called on purchase error; can show a toast / log
+ * Returns a cleanup function to remove both.
  */
 export const setupPurchaseListeners = (
   onSuccess: () => void,
   onError: (err: PurchaseError) => void,
 ): (() => void) => {
-  const successSub: EmitterSubscription = purchaseUpdatedListener(
-    async (purchase: ProductPurchase) => {
-      if (purchase.productId === SUPPORTER_PRODUCT_ID) {
-        await saveSupporterStatus(true);
+  const successSub = purchaseUpdatedListener(async (purchase: Purchase) => {
+    if (purchase.productId === SUPPORTER_PRODUCT_ID) {
+      await saveSupporterStatus(true);
+      try {
         await finishTransaction({ purchase, isConsumable: false });
-        onSuccess();
+      } catch {
+        // best-effort finish
       }
-    },
-  );
+      onSuccess();
+    }
+  });
 
-  const errorSub: EmitterSubscription = purchaseErrorListener(
-    (err: PurchaseError) => {
-      onError(err);
-    },
-  );
+  const errorSub = purchaseErrorListener((err: PurchaseError) => {
+    onError(err);
+  });
 
   return () => {
     successSub.remove();
     errorSub.remove();
   };
 };
+
+// Re-export so callers can compare without importing from iap directly
+export { ErrorCode };

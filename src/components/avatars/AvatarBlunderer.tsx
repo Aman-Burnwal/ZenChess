@@ -7,8 +7,6 @@ import Svg, {
   Circle,
   Ellipse,
   Path,
-  Line,
-  G,
   Text as SvgText,
 } from 'react-native-svg';
 
@@ -17,7 +15,6 @@ interface Props {
 }
 
 export const AvatarBlunderer: React.FC<Props> = ({ size }) => {
-  const s = size / 100; // scale factor (viewport is 100×100)
 
   return (
     <Svg width={size} height={size} viewBox="0 0 100 100">
