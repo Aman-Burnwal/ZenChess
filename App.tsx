@@ -16,33 +16,31 @@ import {
   SafeAreaProvider,
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
+import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { GameBoard } from './src/components/GameBoard';
 import { Timer } from './src/components/Timer';
 import { MoveHistoryPanel } from './src/components/MoveHistoryPanel';
 import { AnalysisPanel } from './src/components/AnalysisPanel';
+import { DailyPuzzleSheet } from './src/components/DailyPuzzleSheet';
 import { useChessLogic } from './src/hooks/useChessLogic';
+import { useDailyPuzzle } from './src/hooks/useDailyPuzzle';
 import { useZenModeStore } from './src/stores/zenModeStore';
+import { useChessStore } from './src/stores/chessStore';
 import { colors } from './src/theme';
+import { Chess } from 'chess.js';
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
 
 const getPiecesFromFen = (fen: string) => {
   const pieceMap: Record<string, string> = {
-    P: 'p',
-    N: 'n',
-    B: 'b',
-    R: 'r',
-    Q: 'q',
-    K: 'k',
-    p: 'p',
-    n: 'n',
-    b: 'b',
-    r: 'r',
-    q: 'q',
-    k: 'k',
+    P: 'p', N: 'n', B: 'b', R: 'r', Q: 'q', K: 'k',
+    p: 'p', n: 'n', b: 'b', r: 'r', q: 'q', k: 'k',
   };
 
   const ranks = fen.split(' ')[0].split('/');
-  const pieces: { type: string; color: 'white' | 'black'; square: string }[] =
-    [];
+  const pieces: { type: string; color: 'white' | 'black'; square: string }[] = [];
   const fileLabels = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 
   ranks.forEach((rankStr, rankIndex) => {
@@ -55,11 +53,7 @@ const getPiecesFromFen = (fen: string) => {
         const rankNum = 8 - rankIndex;
         const square = `${file}${rankNum}`;
         const color = char === char.toUpperCase() ? 'white' : 'black';
-        pieces.push({
-          type: pieceMap[char],
-          color,
-          square,
-        });
+        pieces.push({ type: pieceMap[char], color, square });
         fileIndex++;
       }
     }
@@ -68,33 +62,103 @@ const getPiecesFromFen = (fen: string) => {
   return pieces;
 };
 
+/** Convert a move result from chess.js into a UCI string (e.g. "e2e4", "e1g1"). */
+const moveToUci = (from: string, to: string, promotion?: string): string =>
+  promotion ? `${from}${to}${promotion}` : `${from}${to}`;
+
+// ---------------------------------------------------------------------------
+// GameScreen
+// ---------------------------------------------------------------------------
+
 function GameScreen() {
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
-  const { board, move } = useChessLogic();
-  const { isZenMode } = useZenModeStore();
 
+  // Normal chess logic
+  const { board, move, isGameOver } = useChessLogic();
+  const { isZenMode } = useZenModeStore();
+  const resetGame = useChessStore(s => s.resetGame);
+
+  // Puzzle logic
+  const {
+    isPuzzleMode,
+    puzzleFen,
+    isSolved,
+    recordMove,
+    startSolve: _startSolve, // exposed via sheet, not used here directly
+    exitPuzzle,
+  } = useDailyPuzzle();
+
+  // Panel animation
   const panelHeight = useSharedValue(0);
   const activePanel = useSharedValue<'none' | 'analysis' | 'history'>('none');
   const swipeOffset = useSharedValue(0);
 
-  const pieces = useMemo(() => getPiecesFromFen(board), [board]);
+  // ---------------------------------------------------------------------------
+  // Determine board state
+  // ---------------------------------------------------------------------------
+
+  /**
+   * In puzzle mode: show the puzzleFen position.
+   * After solve or if no puzzle mode: show normal game board.
+   */
+  const displayFen = isPuzzleMode && puzzleFen ? puzzleFen : board;
+  const pieces = useMemo(() => getPiecesFromFen(displayFen), [displayFen]);
+
+  /**
+   * Compute highlight squares for last move in puzzle mode.
+   * We derive them from puzzleFen by comparing against the base puzzle FEN
+   * (not maintained here — kept simple with empty highlights unless solved).
+   */
+  const highlightSquares: string[] = useMemo(() => {
+    if (!isPuzzleMode || !puzzleFen) return [];
+    // We don't track last-move squares in this version; return empty.
+    return [];
+  }, [isPuzzleMode, puzzleFen]);
+
+  // ---------------------------------------------------------------------------
+  // Move handler
+  // ---------------------------------------------------------------------------
+
+  const handleMove = useCallback(
+    (from: string, to: string, promotion?: string): boolean => {
+      if (isPuzzleMode && !isSolved) {
+        // In puzzle mode: validate against the correct puzzle move
+        const uci = moveToUci(from, to, promotion);
+        const correct = recordMove(uci);
+        if (correct) {
+          // Apply the move visually in the chess store too
+          // (puzzleStore has already set isPuzzleMode = false)
+          const chess = new Chess(puzzleFen!);
+          chess.move({ from, to, promotion: promotion || 'q' });
+          resetGame(); // Reset to start position since puzzle is done
+          return true;
+        }
+        // Wrong move — return false so DraggablePiece snaps back
+        return false;
+      }
+
+      // Normal game move
+      return move(from, to, promotion);
+    },
+    [isPuzzleMode, isSolved, puzzleFen, recordMove, move, resetGame],
+  );
+
+  // ---------------------------------------------------------------------------
+  // Panel swipe gestures
+  // ---------------------------------------------------------------------------
 
   const handleSwipeUp = useCallback(() => {
+    if (isPuzzleMode) return; // disable panel swipe in puzzle mode
     activePanel.value = 'analysis';
-    panelHeight.value = withSpring(screenWidth * 0.6, {
-      damping: 15,
-      stiffness: 150,
-    });
-  }, [screenWidth, activePanel, panelHeight]);
+    panelHeight.value = withSpring(screenWidth * 0.6, { damping: 15, stiffness: 150 });
+  }, [screenWidth, activePanel, panelHeight, isPuzzleMode]);
 
   const handleSwipeDown = useCallback(() => {
+    if (isPuzzleMode) return;
     activePanel.value = 'history';
-    panelHeight.value = withSpring(screenWidth * 0.5, {
-      damping: 15,
-      stiffness: 150,
-    });
-  }, [screenWidth, activePanel, panelHeight]);
+    panelHeight.value = withSpring(screenWidth * 0.5, { damping: 15, stiffness: 150 });
+  }, [screenWidth, activePanel, panelHeight, isPuzzleMode]);
 
   const closePanel = useCallback(() => {
     activePanel.value = 'none';
@@ -128,19 +192,28 @@ function GameScreen() {
       swipeOffset.value = withTiming(0, { duration: 200 });
     });
 
-  const panelAnimatedStyle = useAnimatedStyle(() => {
-    return {
-      height: panelHeight.value,
-      opacity: panelHeight.value > 0 ? 1 : 0,
-    };
-  });
+  const panelAnimatedStyle = useAnimatedStyle(() => ({
+    height: panelHeight.value,
+    opacity: panelHeight.value > 0 ? 1 : 0,
+  }));
 
-  const timerAnimatedStyle = useAnimatedStyle(() => {
-    return {
-      opacity: withTiming(isZenMode ? 1 : 1, { duration: 200 }),
-      transform: [{ translateY: isZenMode ? 0 : 0 }],
-    };
-  });
+  const timerAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: withTiming(isZenMode ? 1 : 1, { duration: 200 }),
+    transform: [{ translateY: isZenMode ? 0 : 0 }],
+  }));
+
+  // Auto-exit puzzle mode when game is over
+  const handleExitPuzzle = useCallback(() => {
+    exitPuzzle();
+    resetGame();
+  }, [exitPuzzle, resetGame]);
+
+  // Exit puzzle mode if normal game is over while in puzzle mode
+  React.useEffect(() => {
+    if (isGameOver && isPuzzleMode) {
+      handleExitPuzzle();
+    }
+  }, [isGameOver, isPuzzleMode, handleExitPuzzle]);
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -152,7 +225,12 @@ function GameScreen() {
             </Animated.View>
           )}
           <View style={styles.boardContainer}>
-            <GameBoard pieces={pieces} onMove={move} />
+            <GameBoard
+              pieces={pieces}
+              onMove={handleMove}
+              locked={isPuzzleMode && !isSolved}
+              highlightSquares={highlightSquares}
+            />
           </View>
         </View>
       </GestureDetector>
@@ -161,31 +239,36 @@ function GameScreen() {
         {activePanel.value === 'analysis' && <AnalysisPanel />}
         {activePanel.value === 'history' && <MoveHistoryPanel />}
       </Animated.View>
+
+      {/* Daily Puzzle bottom sheet */}
+      <DailyPuzzleSheet />
     </View>
   );
 }
+
+// ---------------------------------------------------------------------------
+// App root
+// ---------------------------------------------------------------------------
 
 function App() {
   return (
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
-        <GameScreen />
+        <BottomSheetModalProvider>
+          <GameScreen />
+        </BottomSheetModalProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-  },
+  root: { flex: 1 },
   container: {
     flex: 1,
     backgroundColor: colors.background.cream,
   },
-  content: {
-    flex: 1,
-  },
+  content: { flex: 1 },
   timerContainer: {
     width: '100%',
     position: 'absolute',

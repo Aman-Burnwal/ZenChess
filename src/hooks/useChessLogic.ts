@@ -1,4 +1,6 @@
+import { useCallback } from 'react';
 import { useChessStore } from '../stores/chessStore';
+import { useChessClock } from './useChessClock';
 import { getBestMove, DifficultyLevel } from '../services/stockfishService';
 
 export const useChessLogic = () => {
@@ -8,9 +10,23 @@ export const useChessLogic = () => {
     isCheckmate,
     isGameOver,
     moveHistory,
-    move,
+    move: makeMove,
     resetGame,
   } = useChessStore();
+
+  const { switchTurn, isRunning, currentTurn } = useChessClock();
+
+  const move = useCallback(
+    (from: string, to: string, promotion?: string) => {
+      const success = makeMove(from, to, promotion);
+      if (success) {
+        const moveNotation = `${from}${to}`;
+        switchTurn(moveNotation);
+      }
+      return success;
+    },
+    [makeMove, switchTurn],
+  );
 
   const getBestMoveFromEngine = async (
     difficulty: DifficultyLevel,
@@ -27,5 +43,7 @@ export const useChessLogic = () => {
     moveHistory,
     resetGame,
     getBestMove: getBestMoveFromEngine,
+    isClockRunning: isRunning,
+    currentTurn,
   };
 };

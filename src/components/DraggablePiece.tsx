@@ -36,6 +36,8 @@ interface PieceProps {
   onMove: (from: string, to: string) => boolean;
   fromSquare: string;
   boardSize: number;
+  /** When true, all drag interaction is blocked (e.g. puzzle solve mode) */
+  disabled?: boolean;
 }
 
 const FILE_LABELS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
@@ -54,6 +56,7 @@ export const DraggablePiece: React.FC<PieceProps> = ({
   onMove,
   fromSquare,
   boardSize,
+  disabled = false,
 }) => {
   const translateX = useSharedValue(0);
   const translateY = useSharedValue(0);
@@ -66,6 +69,7 @@ export const DraggablePiece: React.FC<PieceProps> = ({
   const squareSize = boardSize / 8;
 
   const panGesture = Gesture.Pan()
+    .enabled(!disabled)
     .onStart(() => {
       isActive.value = true;
       scale.value = withSpring(1.2, { damping: 15, stiffness: 200 });

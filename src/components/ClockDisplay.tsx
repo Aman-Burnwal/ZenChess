@@ -21,13 +21,11 @@ export const ClockDisplay: React.FC<ClockDisplayProps> = ({
     blackClock,
     currentTurn,
     isRunning,
-    increment,
     timeControl,
     setTimeControl,
     toggleBerserk,
     startClock,
     stopClock,
-    switchTurn,
     resetClock,
   } = useChessClock();
 

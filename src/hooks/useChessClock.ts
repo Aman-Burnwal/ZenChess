@@ -120,31 +120,41 @@ export const useChessClock = create<ChessClockState>((set, get) => ({
     const currentPlayer = state[currentClock];
     const clockBefore = currentPlayer.remainingTime;
 
-    const newMoveRecord: MoveTimeRecord = {
-      moveNumber: Math.floor(state.moveTimes.length / 2) + 1,
-      move,
-      timeSpent: clockBefore - currentPlayer.remainingTime,
-      clockBefore,
-      clockAfter: currentPlayer.remainingTime,
-    };
+    setTimeout(() => {
+      const newState = useChessClock.getState();
+      const updatedClock =
+        newState.currentTurn === 'white' ? 'whiteClock' : 'blackClock';
+      const updatedPlayer = newState[updatedClock];
+      const timeSpent = clockBefore - updatedPlayer.remainingTime;
 
-    const nextTurn = state.currentTurn === 'white' ? 'black' : 'white';
-    const nextClock = nextTurn === 'white' ? 'whiteClock' : 'blackClock';
-    const nextPlayer = state[nextClock];
+      const newMoveRecord: MoveTimeRecord = {
+        moveNumber: Math.floor(newState.moveTimes.length / 2) + 1,
+        move,
+        timeSpent,
+        clockBefore,
+        clockAfter: updatedPlayer.remainingTime,
+      };
 
-    set({
-      currentTurn: nextTurn,
-      moveTimes: [...state.moveTimes, newMoveRecord],
-      [currentClock]: {
-        ...currentPlayer,
-        isActive: false,
-      },
-      [nextClock]: {
-        ...nextPlayer,
-        isActive: true,
-      },
-      isRunning: true,
-    });
+      const nextTurn = newState.currentTurn === 'white' ? 'black' : 'white';
+      const nextClock = nextTurn === 'white' ? 'whiteClock' : 'blackClock';
+      const nextPlayer = newState[nextClock];
+      const increment = newState.increment;
+
+      useChessClock.setState({
+        moveTimes: [...newState.moveTimes, newMoveRecord],
+        [currentClock]: {
+          ...updatedPlayer,
+          remainingTime: updatedPlayer.remainingTime + increment,
+          isActive: false,
+        },
+        [nextClock]: {
+          ...nextPlayer,
+          isActive: true,
+        },
+        currentTurn: nextTurn,
+        isRunning: true,
+      });
+    }, 0);
   },
 
   resetClock: () => {

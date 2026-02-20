@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
-import { Canvas, RoundedRect, Rect } from '@shopify/react-native-skia';
+import { Canvas, RoundedRect, Rect, Group } from '@shopify/react-native-skia';
 import { colors } from '../theme';
 import { DraggablePiece } from './DraggablePiece';
 
@@ -38,6 +38,10 @@ interface PieceData {
 interface GameBoardProps {
   pieces?: PieceData[];
   onMove: (from: string, to: string) => boolean;
+  /** When true, pieces cannot be dragged (puzzle solve mode) */
+  locked?: boolean;
+  /** Chess squares to highlight, e.g. ['e2', 'e4'] for last-move indication */
+  highlightSquares?: string[];
 }
 
 const FILE_LABELS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
@@ -54,6 +58,8 @@ const getSquarePosition = (
 export const GameBoard: React.FC<GameBoardProps> = ({
   pieces = [],
   onMove,
+  locked = false,
+  highlightSquares = [],
 }) => {
   const { width: screenWidth } = useWindowDimensions();
   const boardSize = screenWidth;
@@ -76,6 +82,17 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     return result;
   }, [squareSize]);
 
+  const highlightRects = useMemo(() => {
+    return highlightSquares.map(sq => {
+      const { file, rank } = getSquarePosition(sq, squareSize);
+      return {
+        x: file * squareSize + BORDER_WIDTH,
+        y: rank * squareSize + BORDER_WIDTH,
+        square: sq,
+      };
+    });
+  }, [highlightSquares, squareSize]);
+
   const renderPiece = (piece: PieceData) => {
     const { file, rank } = getSquarePosition(piece.square, squareSize);
     const x = file * squareSize + BORDER_WIDTH;
@@ -92,6 +109,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         onMove={onMove}
         fromSquare={piece.square}
         boardSize={boardSize}
+        disabled={locked}
       />
     );
   };
@@ -122,6 +140,18 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             size={square.size}
             isLight={square.isLight}
           />
+        ))}
+        {/* Last-move / puzzle highlight overlays */}
+        {highlightRects.map(({ x, y, square }) => (
+          <Group key={square} opacity={0.4}>
+            <Rect
+              x={x}
+              y={y}
+              width={squareSize}
+              height={squareSize}
+              color="#F4D03F"
+            />
+          </Group>
         ))}
       </Canvas>
       {pieces.map(renderPiece)}
