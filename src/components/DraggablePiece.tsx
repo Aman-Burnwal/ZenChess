@@ -68,6 +68,51 @@ export const DraggablePiece: React.FC<PieceProps> = ({
 
   const squareSize = boardSize / 8;
 
+  const handleDragEnd = (currentX: number, currentY: number) => {
+    const newSquareX = Math.floor(currentX / squareSize);
+    const newSquareY = Math.floor(currentY / squareSize);
+
+    const clampedX = Math.max(0, Math.min(7, newSquareX));
+    const clampedY = Math.max(0, Math.min(7, newSquareY));
+
+    const toSquare = getSquareName(clampedX, clampedY);
+    const isValidMove = onMove(fromSquare, toSquare);
+
+    if (isValidMove && toSquare !== fromSquare) {
+      scale.value = withSpring(1, { damping: 15, stiffness: 200 });
+      translateX.value = withSpring(0, { damping: 15, stiffness: 200 });
+      translateY.value = withSpring(0, { damping: 15, stiffness: 200 });
+      triggerSuccess();
+    } else {
+      translateX.value = withSpring(0, { damping: 10, stiffness: 300 });
+      translateY.value = withSpring(0, { damping: 10, stiffness: 300 });
+      scale.value = withTiming(1.1, { duration: 50 });
+      setTimeout(() => {
+        scale.value = withTiming(0.9, { duration: 50 });
+      }, 50);
+      setTimeout(() => {
+        scale.value = withTiming(1.1, { duration: 50 });
+      }, 100);
+      setTimeout(() => {
+        scale.value = withSpring(1, { damping: 15, stiffness: 200 });
+      }, 150);
+      shakeX.value = withTiming(10, { duration: 50 });
+      setTimeout(() => {
+        shakeX.value = withTiming(-10, { duration: 50 });
+      }, 50);
+      setTimeout(() => {
+        shakeX.value = withTiming(10, { duration: 50 });
+      }, 100);
+      setTimeout(() => {
+        shakeX.value = withTiming(-10, { duration: 50 });
+      }, 150);
+      setTimeout(() => {
+        shakeX.value = withTiming(0, { duration: 50 });
+      }, 200);
+      triggerError();
+    }
+  };
+
   const panGesture = Gesture.Pan()
     .enabled(!disabled)
     .onStart(() => {
@@ -85,49 +130,7 @@ export const DraggablePiece: React.FC<PieceProps> = ({
       isActive.value = false;
       const currentX = startX.value + translateX.value;
       const currentY = startY.value + translateY.value;
-
-      const newSquareX = Math.floor(currentX / squareSize);
-      const newSquareY = Math.floor(currentY / squareSize);
-
-      const clampedX = Math.max(0, Math.min(7, newSquareX));
-      const clampedY = Math.max(0, Math.min(7, newSquareY));
-
-      const toSquare = getSquareName(clampedX, clampedY);
-      const isValidMove = onMove(fromSquare, toSquare);
-
-      if (isValidMove && toSquare !== fromSquare) {
-        scale.value = withSpring(1, { damping: 15, stiffness: 200 });
-        translateX.value = withSpring(0, { damping: 15, stiffness: 200 });
-        translateY.value = withSpring(0, { damping: 15, stiffness: 200 });
-        runOnJS(triggerSuccess)();
-      } else {
-        translateX.value = withSpring(0, { damping: 10, stiffness: 300 });
-        translateY.value = withSpring(0, { damping: 10, stiffness: 300 });
-        scale.value = withTiming(1.1, { duration: 50 });
-        setTimeout(() => {
-          scale.value = withTiming(0.9, { duration: 50 });
-        }, 50);
-        setTimeout(() => {
-          scale.value = withTiming(1.1, { duration: 50 });
-        }, 100);
-        setTimeout(() => {
-          scale.value = withSpring(1, { damping: 15, stiffness: 200 });
-        }, 150);
-        shakeX.value = withTiming(10, { duration: 50 });
-        setTimeout(() => {
-          shakeX.value = withTiming(-10, { duration: 50 });
-        }, 50);
-        setTimeout(() => {
-          shakeX.value = withTiming(10, { duration: 50 });
-        }, 100);
-        setTimeout(() => {
-          shakeX.value = withTiming(-10, { duration: 50 });
-        }, 150);
-        setTimeout(() => {
-          shakeX.value = withTiming(0, { duration: 50 });
-        }, 200);
-        runOnJS(triggerError)();
-      }
+      runOnJS(handleDragEnd)(currentX, currentY);
     });
 
   const animatedStyle = useAnimatedStyle(() => {
@@ -138,6 +141,14 @@ export const DraggablePiece: React.FC<PieceProps> = ({
         { scale: scale.value },
       ],
       zIndex: isActive.value ? 100 : 1,
+    };
+  });
+
+  const shadowStyle = useAnimatedStyle(() => {
+    return {
+      shadowOffset: { width: 0, height: isActive.value ? 12 : 4 },
+      shadowOpacity: isActive.value ? 0.3 : 0.5,
+      shadowRadius: isActive.value ? 16 : 4,
     };
   });
 
@@ -153,6 +164,7 @@ export const DraggablePiece: React.FC<PieceProps> = ({
             height: size,
           },
           animatedStyle,
+          shadowStyle,
         ]}
       >
         {piece}
@@ -166,10 +178,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: colors?.border?.slate || '#2D3142',
-    shadowOffset: { width: 4, height: 4 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
+    shadowColor: '#000',
     elevation: 8,
   },
 });

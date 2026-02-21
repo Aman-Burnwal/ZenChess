@@ -20,7 +20,7 @@ import BottomSheet, {
   type BottomSheetBackdropProps,
 } from '@gorhom/bottom-sheet';
 import { useIAPStore } from '../stores/iapStore';
-import { colors, borderRadius, spacing } from '../theme';
+import { colors, borderRadius, spacing, shadows, minTouchSize, hitSlop } from '../theme';
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
@@ -209,23 +209,19 @@ const styles = StyleSheet.create({
   floatBtn: {
     position: 'absolute',
     bottom: 20,
-    left: 12,
+    left: spacing.md,
     zIndex: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    // Transparent feel — very light background, thin border
-    backgroundColor: 'rgba(245, 240, 232, 0.85)',
+    gap: spacing.xs,
+    minHeight: minTouchSize,
+    backgroundColor: `${colors.background.cream}D9`,
     borderWidth: 1.5,
     borderColor: colors.border.slate,
     borderRadius: borderRadius.full,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    shadowColor: colors.border.slate,
-    shadowOffset: { width: 2, height: 2 },
-    shadowOpacity: 0.5,
-    shadowRadius: 0,
-    elevation: 3,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    ...shadows.soft,
   },
   floatIcon: {
     fontSize: 15,
@@ -320,15 +316,15 @@ const styles = StyleSheet.create({
 
   // Error
   errorBox: {
-    backgroundColor: '#FEE2E2',
+    backgroundColor: colors.status.errorBg,
     borderWidth: 1.5,
-    borderColor: '#EF4444',
+    borderColor: colors.status.error,
     borderRadius: borderRadius.sm,
     padding: spacing.sm,
   },
   errorText: {
-    fontSize: 13,
-    color: '#B91C1C',
+    fontSize: 14,
+    color: colors.status.errorText,
     textAlign: 'center',
   },
 

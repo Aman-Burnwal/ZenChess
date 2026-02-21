@@ -35,8 +35,10 @@ import { useAIPersonalityStore } from './src/stores/aiPersonalityStore';
 import { useIAPStore } from './src/stores/iapStore';
 import { usePieceThemeStore } from './src/stores/pieceThemeStore';
 import { AIPersonalitySelector } from './src/components/AIPersonalitySelector';
+import { CapturedPieces } from './src/components/CapturedPieces';
 import { getPersonality } from './src/config/personalities';
-import { colors } from './src/theme';
+import { UI_THEMES, colors, spacing, borderRadius, shadows, minTouchSize, hitSlop } from './src/theme';
+import { useUiThemeStore } from './src/stores/uiThemeStore';
 import { Chess } from 'chess.js';
 
 // ---------------------------------------------------------------------------
@@ -89,14 +91,56 @@ function GameScreen() {
   const { isZenMode } = useZenModeStore();
   const resetGame = useChessStore(s => s.resetGame);
   const currentTurn = useChessStore(s => s.game.turn());
+  const chessGame = useChessStore(s => s.game);
+  const capturedPieces = useChessStore(s => s.capturedPieces);
+
+  /** Compute legal destination squares for a given source square */
+  const getLegalMoves = useCallback(
+    (square: string): string[] => {
+      try {
+        const moves = chessGame.moves({ square: square as any, verbose: true });
+        return moves.map((m: any) => m.to);
+      } catch {
+        return [];
+      }
+    },
+    [chessGame],
+  );
 
   // Player stats
   const { streak, initStats, recordLogin, recordGameResult } = usePlayerStatsStore();
 
-  // IAP + piece themes
-  const { init: initIAP, isSupporter, teardown: teardownIAP } = useIAPStore();
-  const { initTheme, activeTheme } = usePieceThemeStore();
+  // UI theme
+  const { theme: uiTheme, themeId: uiThemeId, setTheme: setUiTheme, loadSavedTheme } = useUiThemeStore();
+
+  // Sync UI theme → piece theme so board colors stay in sync
+  const { initTheme, activeTheme, setTheme: selectPieceTheme } = usePieceThemeStore();
   const [showThemeSelector, setShowThemeSelector] = useState(false);
+
+  // IAP
+  const { init: initIAP, isSupporter, teardown: teardownIAP } = useIAPStore();
+
+  // New Game double-tap guard
+  const [isResetting, setIsResetting] = useState(false);
+
+  const handleNewGame = useCallback(() => {
+    if (isResetting) return;
+    setIsResetting(true);
+    resetGame();
+    gameResultRecorded.current = false;
+    setTimeout(() => setIsResetting(false), 800);
+  }, [isResetting, resetGame]);
+
+  // Load saved UI theme on mount and sync with piece theme
+  useEffect(() => {
+    loadSavedTheme();
+  }, [loadSavedTheme]);
+
+  const handleThemeChange = useCallback((id: string) => {
+    setUiTheme(id);
+    // Sync board square colors via piece theme store
+    selectPieceTheme(id);
+  }, [setUiTheme, selectPieceTheme]);
 
   // AI personality
   const { selected: selectedPersonality, initPersonality } = useAIPersonalityStore();
@@ -225,6 +269,7 @@ function GameScreen() {
   }, [activePanel, panelHeight]);
 
   const swipeGesture = Gesture.Pan()
+    .minDistance(30)
     .onUpdate(event => {
       if (event.velocityY < -500 && activePanel.value === 'none') {
         swipeOffset.value = Math.min(0, event.translationY);
@@ -274,8 +319,11 @@ function GameScreen() {
     }
   }, [isGameOver, isPuzzleMode, handleExitPuzzle]);
 
+  const turnLabel = currentTurn === 'w' ? 'White' : 'Black';
+  const turnColor = currentTurn === 'w' ? uiTheme.boardLight : uiTheme.text;
+
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
+    <View style={[styles.container, { paddingTop: insets.top, backgroundColor: uiTheme.bg }]}>
       <GestureDetector gesture={swipeGesture}>
         <View style={styles.content}>
           {isZenMode && (
@@ -283,22 +331,136 @@ function GameScreen() {
               <Timer />
             </Animated.View>
           )}
-          <View style={styles.boardContainer}>
-            <GameBoard
-              pieces={pieces}
-              onMove={handleMove}
-              locked={isPuzzleMode && !isSolved}
-              highlightSquares={highlightSquares}
-              theme={activeTheme}
-            />
-            {/* Streak flame — top-right corner */}
-            <View style={styles.flameBadge} pointerEvents="none">
-              <StreakFlame streak={streak} />
+
+          {/* ── Unified Header ─────────────────────────────── */}
+          <View style={[styles.header, {
+            backgroundColor: uiTheme.bgElevated,
+            borderBottomColor: uiTheme.border,
+            paddingBottom: spacing.md,
+          }]}>
+            {/* Left: App title + subtitle */}
+            <View style={styles.headerLeft}>
+              <Text style={[styles.appTitle, { color: uiTheme.text }]}>ZenChess</Text>
+              <Text style={[styles.appSubtitle, { color: uiTheme.textMuted }]}>
+                {isGameOver
+                  ? (isCheckmate ? '♔ Checkmate!' : '½ Draw')
+                  : `${turnLabel} to move`}
+              </Text>
             </View>
-            {/* Supporter badge — below streak flame */}
-            <View style={styles.supporterBadgePos} pointerEvents="none">
-              <SupporterBadge visible={isSupporter} />
+
+            {/* Center: turn indicator dot */}
+            <View style={[styles.turnDot, { backgroundColor: turnColor, borderColor: uiTheme.border }]} />
+
+            {/* Right: theme selector + New Game */}
+            <View style={styles.headerRight}>
+              {/* Segmented theme control */}
+              <View style={[styles.segmented, { backgroundColor: uiTheme.card, borderColor: uiTheme.border }]}>
+                {UI_THEMES.map((t, index) => {
+                  const isFirst = index === 0;
+                  const isLast = index === UI_THEMES.length - 1;
+                  const tapGesture = Gesture.Tap().onEnd(() => {
+                    'worklet';
+                    runOnJS(handleThemeChange)(t.id);
+                  });
+
+                  return (
+                    <GestureDetector key={t.id} gesture={tapGesture}>
+                      <View
+                        style={[
+                          styles.segment,
+                          uiThemeId === t.id && { backgroundColor: uiTheme.accent },
+                          isFirst && { borderTopLeftRadius: borderRadius.sm, borderBottomLeftRadius: borderRadius.sm },
+                          isLast && { borderTopRightRadius: borderRadius.sm, borderBottomRightRadius: borderRadius.sm },
+                        ]}
+                        accessibilityLabel={`${t.label} theme`}
+                      >
+                        <Text style={styles.segmentEmoji}>{t.emoji}</Text>
+                      </View>
+                    </GestureDetector>
+                  );
+                })}
+              </View>
+
+              {/* New Game button */}
+              <TouchableOpacity
+                style={[
+                  styles.newGameBtn,
+                  { backgroundColor: uiTheme.buttonBg },
+                  isResetting && { opacity: 0.5 },
+                ]}
+                onPress={handleNewGame}
+                activeOpacity={0.8}
+                disabled={isResetting}
+                accessibilityLabel="New Game"
+              >
+                <Text style={[styles.newGameBtnText, { color: uiTheme.buttonText }]}>New</Text>
+              </TouchableOpacity>
             </View>
+          </View>
+
+          {/* ── Game Over Banner ────────────────────────────── */}
+          {isGameOver && (
+            <Animated.View style={[styles.gameOverBanner, { backgroundColor: uiTheme.warning, borderColor: uiTheme.border }]}>
+              <Text style={[styles.gameOverText, { color: uiTheme.text }]}>
+                {isCheckmate ? '♔ Checkmate!' : '½ Draw'}
+              </Text>
+            </Animated.View>
+          )}
+
+          {/* ── Board ───────────────────────────────────────── */}
+          <CapturedPieces capturedPieces={capturedPieces} />
+          <View style={[styles.boardContainer, { backgroundColor: uiTheme.bg }]}>
+            <View style={[styles.boardShell, {
+              borderColor: uiTheme.border,
+              backgroundColor: uiTheme.card,
+              ...shadows.board,
+            }]}>
+              <GameBoard
+                pieces={pieces}
+                onMove={handleMove}
+                locked={isPuzzleMode && !isSolved}
+                highlightSquares={highlightSquares}
+                theme={activeTheme}
+                getLegalMoves={getLegalMoves}
+                currentTurn={currentTurn}
+              />
+            </View>
+          </View>
+
+          {/* ── Bottom toolbar ──────────────────────────────── */}
+          <View style={[styles.toolbar, { paddingBottom: Math.max(spacing.md, insets.bottom), borderTopColor: uiTheme.border, backgroundColor: uiTheme.bgElevated }]}>
+            <TouchableOpacity
+              style={[styles.toolbarBtn, { borderColor: activePersonality.accentColor, backgroundColor: uiTheme.card }]}
+              onPress={() => setShowPersonalitySelector(true)}
+              activeOpacity={0.7}
+              hitSlop={hitSlop}
+            >
+              <Text style={styles.toolbarBtnIcon}>🤖</Text>
+              <Text style={[styles.toolbarBtnLabel, { color: activePersonality.accentColor }]} numberOfLines={1}>
+                {activePersonality.title}
+              </Text>
+            </TouchableOpacity>
+
+            {/* Panel affordance */}
+            <TouchableOpacity
+              style={[styles.toolbarBtn, { borderColor: uiTheme.border, backgroundColor: uiTheme.card }]}
+              onPress={handleSwipeUp}
+              activeOpacity={0.7}
+              accessibilityLabel="Open analysis panel"
+            >
+              <Text style={styles.toolbarBtnIcon}>💬</Text>
+              <Text style={[styles.toolbarBtnLabel, { color: uiTheme.textMuted }]}>Analysis</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.toolbarBtn, { borderColor: uiTheme.border, backgroundColor: uiTheme.card }]}
+              onPress={handleSwipeDown}
+              activeOpacity={0.7}
+              accessibilityLabel="Open move history"
+            >
+              <Text style={styles.toolbarBtnIcon}>📋</Text>
+              <Text style={[styles.toolbarBtnLabel, { color: uiTheme.textMuted }]}>Moves</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </GestureDetector>
@@ -310,34 +472,6 @@ function GameScreen() {
 
       {/* Daily Puzzle bottom sheet */}
       <DailyPuzzleSheet />
-
-      {/* AI Personality floating button — top-left */}
-      <TouchableOpacity
-        style={[
-          styles.aiBtn,
-          { borderColor: activePersonality.accentColor },
-        ]}
-        onPress={() => setShowPersonalitySelector(true)}
-        activeOpacity={0.8}
-      >
-        <Text style={styles.aiBtnIcon}>🤖</Text>
-        <Text
-          style={[styles.aiBtnLabel, { color: activePersonality.accentColor }]}
-          numberOfLines={1}
-        >
-          AI
-        </Text>
-      </TouchableOpacity>
-
-      {/* Piece theme button — top-left, below AI button */}
-      <TouchableOpacity
-        style={styles.themeBtn}
-        onPress={() => setShowThemeSelector(true)}
-        activeOpacity={0.8}
-        accessibilityLabel="Change piece theme"
-      >
-        <Text style={styles.themeBtnIcon}>🎨</Text>
-      </TouchableOpacity>
 
       {/* AI Personality selector modal */}
       <AIPersonalitySelector
@@ -377,9 +511,10 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   container: {
     flex: 1,
-    backgroundColor: colors.background.cream,
   },
-  content: { flex: 1 },
+  content: {
+    flex: 1,
+  },
   timerContainer: {
     width: '100%',
     position: 'absolute',
@@ -388,81 +523,148 @@ const styles = StyleSheet.create({
     right: 0,
     zIndex: 100,
   },
+
+  // ─── Unified header ──────────────────────────────────
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.base,
+    paddingTop: spacing.md,
+    borderBottomWidth: 1,
+    minHeight: 60,
+    gap: spacing.sm,
+  },
+  headerLeft: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  appTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+  },
+  appSubtitle: {
+    fontSize: 13,
+    fontWeight: '500',
+    marginTop: 1,
+    letterSpacing: 0.1,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  turnDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    borderWidth: 2,
+  },
+
+  // ─── Segmented theme control ─────────────────────────
+  segmented: {
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderRadius: borderRadius.sm,
+    height: 34,
+  },
+  segment: {
+    width: 34,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  segmentEmoji: {
+    fontSize: 16,
+  },
+
+  // ─── New Game button ─────────────────────────────────
+  newGameBtn: {
+    height: 40,
+    paddingHorizontal: spacing.base,
+    borderRadius: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  newGameBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    letterSpacing: 0.3,
+  },
+
+  // ─── Game Over Banner ────────────────────────────────
+  gameOverBanner: {
+    marginHorizontal: spacing.base,
+    marginTop: spacing.sm,
+    paddingVertical: spacing.md,
+    borderWidth: 1,
+    borderRadius: borderRadius.md,
+    alignItems: 'center',
+  },
+  gameOverText: {
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+
+  // ─── Board ───────────────────────────────────────────
   boardContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
   },
-  flameBadge: {
-    position: 'absolute',
-    top: 12,
-    right: 12,
-    zIndex: 10,
+  boardShell: {
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    padding: spacing.md,
     alignItems: 'center',
+    justifyContent: 'center',
+    maxWidth: 640,
+    width: '100%',
   },
-  aiBtn: {
-    position: 'absolute',
-    top: 12,
-    left: 12,
-    zIndex: 10,
+
+  // ─── Bottom toolbar ──────────────────────────────────
+  toolbar: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingTop: spacing.md,
+    paddingHorizontal: spacing.base,
+    borderTopWidth: 1,
+  },
+  toolbarBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    borderWidth: 2,
-    borderRadius: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    backgroundColor: colors.background.cream,
-    shadowColor: colors.border.slate,
-    shadowOffset: { width: 3, height: 3 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 5,
+    gap: spacing.xs,
+    borderWidth: 1.5,
+    borderRadius: borderRadius.sm,
+    paddingHorizontal: spacing.md,
+    minHeight: minTouchSize,
+    ...shadows.soft,
   },
-  aiBtnIcon: {
-    fontSize: 16,
+  toolbarBtnIcon: {
+    fontSize: 15,
   },
-  aiBtnLabel: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.5,
+  toolbarBtnLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.2,
   },
+
+  // ─── Panel ───────────────────────────────────────────
   panelContainer: {
     position: 'absolute',
     bottom: 0,
     left: 0,
     right: 0,
     backgroundColor: colors.background.cream,
-    borderTopWidth: 2,
-    borderTopColor: colors.border.slate,
-  },
-  // Supporter badge — below streak flame (top-right)
-  supporterBadgePos: {
-    position: 'absolute',
-    top: 50,
-    right: 12,
-    zIndex: 10,
-  },
-  // Piece theme button — below AI button (top-left)
-  themeBtn: {
-    position: 'absolute',
-    top: 62,
-    left: 12,
-    zIndex: 10,
-    borderWidth: 2,
-    borderColor: colors.border.slate,
-    borderRadius: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    backgroundColor: colors.background.cream,
-    shadowColor: colors.border.slate,
-    shadowOffset: { width: 3, height: 3 },
-    shadowOpacity: 1,
-    shadowRadius: 0,
-    elevation: 5,
-  },
-  themeBtnIcon: {
-    fontSize: 16,
+    borderTopWidth: 1,
+    borderTopColor: colors.border.cream,
+    borderTopLeftRadius: borderRadius.lg,
+    borderTopRightRadius: borderRadius.lg,
+    overflow: 'hidden',
   },
 });
 

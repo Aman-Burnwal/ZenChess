@@ -12,7 +12,7 @@ import BottomSheet, {
   BottomSheetBackdropProps,
 } from '@gorhom/bottom-sheet';
 import { usePuzzleStore } from '../stores/puzzleStore';
-import { colors, spacing, borderRadius } from '../theme';
+import { colors, spacing, borderRadius, shadows, minTouchSize, hitSlop } from '../theme';
 
 const THEME_LABEL_MAP: Record<string, string> = {
   advantage: 'Advantage',
@@ -87,31 +87,39 @@ const getRatingLabel = (rating: number): { label: string; color: string } => {
   return { label: 'Master', color: '#A29BFE' };
 };
 
+/**
+ * In FEN notation the active-color field is the side TO MOVE.
+ * 'b' → Black to move  → puzzle asks Black to find the best move
+ * 'w' → White to move  → puzzle asks White to find the best move
+ */
+const getSideToMove = (fen?: string): { label: string; symbol: string } => {
+  const active = fen?.split(' ')[1];
+  return active === 'b'
+    ? { label: 'Black', symbol: '♚' }
+    : { label: 'White', symbol: '♔' };
+};
+
 export const DailyPuzzleSheet: React.FC = () => {
   const bottomSheetRef = useRef<BottomSheet>(null);
+  // Two snap points: a compact preview and a more expanded view
   const snapPoints = useMemo(() => ['45%', '65%'], []);
 
   const { puzzle, isLoading, error, isSolved, isSheetOpen, startSolve, closeSheet } =
     usePuzzleStore();
 
-  // Open / close sheet reactively
+  // FIX: Imperatively drive open/close so the sheet responds every time
+  // isSheetOpen flips to true, not just on first render.
   useEffect(() => {
     if (isSheetOpen) {
-      bottomSheetRef.current?.expand();
+      bottomSheetRef.current?.snapToIndex(0);
     } else {
       bottomSheetRef.current?.close();
     }
   }, [isSheetOpen]);
 
-  // Auto-open when puzzle first loads
-  useEffect(() => {
-    if (puzzle && isSheetOpen) {
-      bottomSheetRef.current?.expand();
-    }
-  }, [puzzle, isSheetOpen]);
-
   const handleSheetChange = useCallback(
     (index: number) => {
+      // Sheet was dragged fully closed by the user — sync store state
       if (index === -1) {
         closeSheet();
       }
@@ -133,19 +141,28 @@ export const DailyPuzzleSheet: React.FC = () => {
 
   const handleSolve = useCallback(() => {
     startSolve();
+    // FIX: close via ref so the sheet actually animates shut
     bottomSheetRef.current?.close();
   }, [startSolve]);
 
+  // FIX: Close via ref AND sync store so both are always in agreement
   const handleClose = useCallback(() => {
     bottomSheetRef.current?.close();
-  }, []);
+    // closeSheet() will also be called via handleSheetChange when index hits -1,
+    // but calling it here makes the store update instant rather than waiting for
+    // the close animation to finish.
+    closeSheet();
+  }, [closeSheet]);
 
   const ratingInfo = puzzle ? getRatingLabel(puzzle.rating) : null;
   const visibleThemes = puzzle?.themes?.slice(0, 4) ?? [];
+  // FIX: derive side-to-move correctly (was previously inverted)
+  const sideToMove = getSideToMove(puzzle?.fen);
 
   return (
     <BottomSheet
       ref={bottomSheetRef}
+      // Start closed; useEffect drives open/close imperatively
       index={-1}
       snapPoints={snapPoints}
       enablePanDownToClose
@@ -153,9 +170,12 @@ export const DailyPuzzleSheet: React.FC = () => {
       onChange={handleSheetChange}
       handleIndicatorStyle={styles.indicator}
       backgroundStyle={styles.sheetBackground}
+      // Prevent layout jump when the keyboard appears on smaller devices
+      keyboardBehavior="extend"
+      keyboardBlurBehavior="restore"
     >
       <BottomSheetView style={styles.content}>
-        {/* Header */}
+        {/* ── Header ───────────────────────────────────────────── */}
         <View style={styles.header}>
           <View>
             <Text style={styles.title}>♟ Daily Puzzle</Text>
@@ -166,7 +186,7 @@ export const DailyPuzzleSheet: React.FC = () => {
           </TouchableOpacity>
         </View>
 
-        {/* Loading */}
+        {/* ── Loading ──────────────────────────────────────────── */}
         {isLoading && (
           <View style={styles.centreRow}>
             <ActivityIndicator color={colors.primary.slate} size="large" />
@@ -174,7 +194,7 @@ export const DailyPuzzleSheet: React.FC = () => {
           </View>
         )}
 
-        {/* Error */}
+        {/* ── Error ────────────────────────────────────────────── */}
         {error && !isLoading && (
           <View style={styles.centreRow}>
             <Text style={styles.errorIcon}>⚠️</Text>
@@ -183,16 +203,17 @@ export const DailyPuzzleSheet: React.FC = () => {
           </View>
         )}
 
-        {/* Solved banner */}
-        {isSolved && (
-          <View style={styles.solvedBanner}>
-            <Text style={styles.solvedText}>🎉 Solved!</Text>
-          </View>
-        )}
-
-        {/* Puzzle info */}
+        {/* ── Puzzle info (only when data is ready) ────────────── */}
         {puzzle && !isLoading && (
           <View style={styles.body}>
+            {/* FIX: Solved banner is scoped inside the puzzle block so it
+                never renders without puzzle data */}
+            {isSolved && (
+              <View style={styles.solvedBanner}>
+                <Text style={styles.solvedText}>🎉 Puzzle Solved!</Text>
+              </View>
+            )}
+
             {/* Rating row */}
             <View style={styles.ratingRow}>
               <View style={[styles.ratingBadge, { borderColor: ratingInfo!.color }]}>
@@ -217,22 +238,22 @@ export const DailyPuzzleSheet: React.FC = () => {
               </View>
             )}
 
-            {/* Instruction */}
+            {/* FIX: Instruction now shows the correct side to move */}
             <Text style={styles.instruction}>
               Find the best move for{' '}
               <Text style={styles.instructionBold}>
-                {puzzle.fen.split(' ')[1] === 'b' ? 'White ♖' : 'Black ♜'}
+                {sideToMove.label} {sideToMove.symbol}
               </Text>
             </Text>
 
             {/* Action buttons */}
-            {!isSolved ? (
-              <TouchableOpacity style={styles.solveBtn} onPress={handleSolve} activeOpacity={0.85}>
-                <Text style={styles.solveBtnText}>Solve Puzzle</Text>
-              </TouchableOpacity>
-            ) : (
+            {isSolved ? (
               <TouchableOpacity style={styles.viewBtn} onPress={handleClose} activeOpacity={0.85}>
                 <Text style={styles.viewBtnText}>View Board</Text>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity style={styles.solveBtn} onPress={handleSolve} activeOpacity={0.85}>
+                <Text style={styles.solveBtnText}>Solve Puzzle</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -281,11 +302,11 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   closeBtn: {
-    width: 32,
-    height: 32,
+    width: minTouchSize,
+    height: minTouchSize,
     borderWidth: 2,
     borderColor: colors.border.slate,
-    borderRadius: borderRadius.sm,
+    borderRadius: borderRadius.md,
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: colors.background.cream,
@@ -317,6 +338,9 @@ const styles = StyleSheet.create({
     color: colors.text.muted,
     textAlign: 'center',
   },
+  body: {
+    gap: spacing.base,
+  },
   solvedBanner: {
     backgroundColor: colors.accent.teal,
     borderWidth: 2,
@@ -324,16 +348,12 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.sm,
     paddingVertical: spacing.md,
     alignItems: 'center',
-    marginBottom: spacing.base,
   },
   solvedText: {
     fontSize: 18,
     fontWeight: '700',
     color: colors.background.cream,
     letterSpacing: 0.5,
-  },
-  body: {
-    gap: spacing.base,
   },
   ratingRow: {
     flexDirection: 'row',
@@ -396,7 +416,6 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.sm,
     paddingVertical: spacing.md,
     alignItems: 'center',
-    // neo-brutalist shadow
     shadowColor: colors.border.slate,
     shadowOffset: { width: 4, height: 4 },
     shadowOpacity: 1,

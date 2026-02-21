@@ -19,7 +19,7 @@ import BottomSheet, {
 import { PIECE_THEMES, type PieceTheme } from '../config/pieceThemes';
 import { usePieceThemeStore } from '../stores/pieceThemeStore';
 import { useIAPStore } from '../stores/iapStore';
-import { colors, borderRadius, spacing } from '../theme';
+import { colors, borderRadius, spacing, shadows, minTouchSize } from '../theme';
 
 interface PieceThemeSelectorProps {
   visible: boolean;

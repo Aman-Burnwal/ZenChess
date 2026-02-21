@@ -12,7 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAIPersonalityStore, AIPersonality } from '../stores/aiPersonalityStore';
 import { PERSONALITIES, PersonalityDefinition } from '../config/personalities';
-import { colors, spacing, borderRadius } from '../theme';
+import { colors, spacing, borderRadius, shadows, minTouchSize, hitSlop } from '../theme';
 
 // ---------------------------------------------------------------------------
 // Personality Card
@@ -234,17 +234,17 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
   },
   headerSubtitle: {
-    fontSize: 13,
+    fontSize: 14,
     color: colors.text.muted,
     marginTop: 3,
     maxWidth: 240,
   },
   closeBtn: {
-    width: 32,
-    height: 32,
+    width: minTouchSize,
+    height: minTouchSize,
     borderWidth: 2,
     borderColor: colors.border.slate,
-    borderRadius: borderRadius.sm,
+    borderRadius: borderRadius.md,
     justifyContent: 'center',
     alignItems: 'center',
   },

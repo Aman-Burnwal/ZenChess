@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   StyleSheet,
   View,
@@ -6,8 +6,11 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
-import { colors } from '../theme';
+import Animated, { FadeInUp } from 'react-native-reanimated';
+import { colors, spacing, borderRadius, shadows, minTouchSize } from '../theme';
 
 interface Message {
   id: string;
@@ -16,6 +19,7 @@ interface Message {
 }
 
 export const AnalysisPanel: React.FC = () => {
+  const scrollRef = useRef<ScrollView>(null);
   const [messages, setMessages] = useState<Message[]>([
     {
       id: '1',
@@ -24,6 +28,7 @@ export const AnalysisPanel: React.FC = () => {
     },
   ]);
   const [inputText, setInputText] = useState('');
+  const [isFocused, setIsFocused] = useState(false);
 
   const sendMessage = () => {
     if (inputText.trim()) {
@@ -34,16 +39,30 @@ export const AnalysisPanel: React.FC = () => {
       };
       setMessages(prev => [...prev, newMessage]);
       setInputText('');
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
     }
   };
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      {/* Grab handle */}
+      <View style={styles.grabHandle} />
+
       <Text style={styles.title}>Analysis</Text>
-      <ScrollView style={styles.messagesContainer}>
-        {messages.map(msg => (
-          <View
+
+      <ScrollView
+        ref={scrollRef}
+        style={styles.messagesContainer}
+        contentContainerStyle={styles.messagesContent}
+        showsVerticalScrollIndicator={false}
+      >
+        {messages.map((msg, index) => (
+          <Animated.View
             key={msg.id}
+            entering={FadeInUp.duration(200).delay(index * 30)}
             style={[
               styles.messageBubble,
               msg.isUser ? styles.userMessage : styles.assistantMessage,
@@ -57,22 +76,33 @@ export const AnalysisPanel: React.FC = () => {
             >
               {msg.text}
             </Text>
-          </View>
+          </Animated.View>
         ))}
       </ScrollView>
-      <View style={styles.inputContainer}>
+
+      {/* Input bar */}
+      <View style={[styles.inputContainer, isFocused && styles.inputContainerFocused]}>
         <TextInput
           style={styles.input}
           value={inputText}
           onChangeText={setInputText}
-          placeholder="Ask for analysis..."
+          placeholder="Ask for analysis…"
           placeholderTextColor={colors.text.muted}
+          onFocus={() => setIsFocused(true)}
+          onBlur={() => setIsFocused(false)}
+          onSubmitEditing={sendMessage}
+          returnKeyType="send"
         />
-        <TouchableOpacity style={styles.sendButton} onPress={sendMessage}>
-          <Text style={styles.sendButtonText}>Send</Text>
+        <TouchableOpacity
+          style={[styles.sendButton, !inputText.trim() && styles.sendButtonDisabled]}
+          onPress={sendMessage}
+          activeOpacity={0.7}
+          disabled={!inputText.trim()}
+        >
+          <Text style={styles.sendIcon}>↑</Text>
         </TouchableOpacity>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 };
 
@@ -80,33 +110,55 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background.cream,
-    padding: 16,
+    paddingHorizontal: spacing.base,
+    paddingBottom: spacing.base,
+  },
+  grabHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.border.cream,
+    alignSelf: 'center',
+    marginTop: spacing.sm,
+    marginBottom: spacing.md,
   },
   title: {
     fontSize: 18,
-    fontWeight: '600',
+    fontWeight: '700',
     color: colors.text.slate,
-    marginBottom: 16,
+    marginBottom: spacing.md,
+    letterSpacing: -0.3,
   },
+  // ─── Messages ───────────────────────────────────────
   messagesContainer: {
     flex: 1,
   },
+  messagesContent: {
+    paddingBottom: spacing.sm,
+    gap: spacing.sm,
+  },
   messageBubble: {
-    padding: 12,
-    borderRadius: 12,
-    marginBottom: 8,
-    maxWidth: '80%',
+    padding: spacing.md,
+    maxWidth: '82%',
+    ...shadows.soft,
   },
   userMessage: {
     alignSelf: 'flex-end',
     backgroundColor: colors.primary.slate,
+    borderRadius: borderRadius.xl,
+    borderBottomRightRadius: borderRadius.sm,
   },
   assistantMessage: {
     alignSelf: 'flex-start',
-    backgroundColor: colors.border.cream,
+    backgroundColor: colors.background.white,
+    borderRadius: borderRadius.xl,
+    borderBottomLeftRadius: borderRadius.sm,
+    borderWidth: 1,
+    borderColor: colors.border.cream,
   },
   messageText: {
     fontSize: 14,
+    lineHeight: 20,
   },
   userText: {
     color: colors.text.cream,
@@ -114,28 +166,48 @@ const styles = StyleSheet.create({
   assistantText: {
     color: colors.text.slate,
   },
+  // ─── Input bar ──────────────────────────────────────
   inputContainer: {
     flexDirection: 'row',
-    marginTop: 16,
+    marginTop: spacing.md,
+    borderWidth: 2,
+    borderColor: colors.border.cream,
+    borderRadius: borderRadius.xl,
+    backgroundColor: colors.background.white,
+    alignItems: 'center',
+    paddingLeft: spacing.md,
+    paddingRight: spacing.xs,
+    paddingVertical: spacing.xs,
+  },
+  inputContainerFocused: {
+    borderColor: colors.primary.slate,
+    // Focus glow
+    shadowColor: colors.primary.slate,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    elevation: 3,
   },
   input: {
     flex: 1,
-    height: 40,
-    borderWidth: 1,
-    borderColor: colors.border.cream,
-    borderRadius: 8,
-    paddingHorizontal: 12,
+    minHeight: minTouchSize,
     color: colors.text.slate,
+    fontSize: 14,
   },
   sendButton: {
-    marginLeft: 8,
-    paddingHorizontal: 16,
+    width: minTouchSize,
+    height: minTouchSize,
+    borderRadius: borderRadius.full,
     backgroundColor: colors.primary.slate,
-    borderRadius: 8,
     justifyContent: 'center',
+    alignItems: 'center',
   },
-  sendButtonText: {
-    color: colors.text.cream,
-    fontWeight: '600',
+  sendButtonDisabled: {
+    backgroundColor: colors.border.cream,
+  },
+  sendIcon: {
+    color: colors.background.cream,
+    fontSize: 18,
+    fontWeight: '700',
   },
 });

@@ -1,54 +1,66 @@
 const { getDefaultConfig, mergeConfig } = require('@react-native/metro-config');
 
 /**
- * Metro configuration
- * https://reactnative.dev/docs/metro
+ * Metro configuration — ZenChess
+ * Optimised for minimum bundle size and fast cold-start.
  *
  * @type {import('@react-native/metro-config').MetroConfig}
  */
 const defaultConfig = getDefaultConfig(__dirname);
 
 const config = {
-  // Exclude unused modules from bundle
   resolver: {
-    // Blocklist patterns for modules not used in the app
+    /**
+     * Blocklist — only exclude modules that are 100% unused in this app.
+     *
+     * ⚠️  Do NOT block react-native/Libraries/Network — that kills fetch().
+     * ⚠️  Do NOT block ReactAndroid or ReactCommon — those are native glue.
+     *
+     * Safe exclusions:
+     *   - iOS CLI platform (unused on Android builds)
+     *   - Test infrastructure
+     *   - Source maps (separate artefact, not needed in bundle)
+     */
     blockList: [
-      // Exclude iOS-specific modules
-      /node_modules\/react-native\/Libraries\/Network\/.*/,
-      /node_modules\/react-native\/ReactAndroid\/.*/,
-      /node_modules\/react-native\/ReactCommon\/.*/,
-
-      // Exclude unused native modules
-      /node_modules\/react-native-iap\/.*/,
+      // iOS-only CLI platform module
       /node_modules\/@react-native-community\/cli-platform-ios\/.*/,
-      /node_modules\/@react-native-community\/cli\/.*/,
 
-      // Exclude test files
+      // Dev-only test directories inside node_modules
       /node_modules\/.*\/__tests__\/.*/,
       /node_modules\/.*\/test\/.*/,
       /node_modules\/.*\/tests\/.*/,
 
-      // Exclude source maps
+      // Source maps — generated separately by Hermes, not bundled
       /.*\.map$/,
+
+      // Storybook / Detox (not present but guard against accidental install)
+      /node_modules\/@storybook\/.*/,
+      /node_modules\/detox\/.*/,
     ],
 
-    // Only include necessary source extensions
-    sourceExts: ['js', 'jsx', 'json', 'ts', 'tsx', 'cjs'],
+    // Only resolve these extensions — drop mjs/cjs fallbacks Metro doesn't need
+    sourceExts: ['js', 'jsx', 'ts', 'tsx', 'json'],
   },
 
-  // Optimize transformer
   transformer: {
-    // Enable Babel caching
-    cache: true,
+    /**
+     * inlineRequires: true
+     * Defers module evaluation until first use (tree-shaking effect).
+     * React Native CLI enables this in production builds by default since RN 0.72;
+     * setting it here makes it explicit and applies to all environments.
+     */
+    getTransformOptions: async () => ({
+      transform: {
+        experimentalImportSupport: false,
+        inlineRequires: true,
+      },
+    }),
 
-    // Minify for release builds
-    minifierPath: 'metro-react-native-babel-transformer',
-
-    // Disable sourcemaps in production
+    // Strip source maps from the bundled output (Hermes generates them separately)
     productionSourcemap: false,
   },
 
-  // Optimize watcher
+  // Watchman optimisation — defer on Mercurial checkouts
   watcher: {
     watchman: {
       deferStates: ['hg.update'],

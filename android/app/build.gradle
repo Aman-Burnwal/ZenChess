@@ -2,6 +2,13 @@ apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 
+// Bypass Reanimated's node-based resolver for react-native-worklets.
+// Without this, `providers.exec { node --print ... }` fails when Gradle's
+// exec doesn't inherit the shell PATH. Direct path is more reliable.
+ext {
+    REACT_NATIVE_WORKLETS_NODE_MODULES_DIR = file("../../node_modules/react-native-worklets")
+}
+
 /**
  * This is the configuration block to customize your React Native Android app.
  * By default you don't need to apply any configuration, just uncomment the lines you need.
@@ -87,6 +94,15 @@ android {
         
         // Enable resource optimizations
         resConfigs "en"
+
+        // Force IPO/LTO checks to use the NDK-compatible linker.
+        // Prevents CMake from probing host ld.gold on newer NDK toolchains.
+        externalNativeBuild {
+            cmake {
+                arguments "-DCMAKE_C_LINK_OPTIONS_IPO=-fuse-ld=lld",
+                          "-DCMAKE_CXX_LINK_OPTIONS_IPO=-fuse-ld=lld"
+            }
+        }
     }
     signingConfigs {
         debug {
@@ -106,7 +122,7 @@ android {
             signingConfig signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
             shrinkResources true
-            proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
             
             // Enable crunching for PNG assets to reduce APK size
             crunchPngs true
@@ -117,6 +133,24 @@ android {
     aaptOptions {
         noCompress 'bin', 'bundle'
         ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~'
+    }
+
+    // ABI splits — arm64-v8a only slice for direct APK downloads
+    // Play Store AAB handles per-device delivery automatically
+    splits {
+        abi {
+            enable true
+            reset()
+            include "arm64-v8a"
+            universalApk false
+        }
+    }
+
+    // Use a custom CMakeLists to patch missing Nitro codegen linkage.
+    externalNativeBuild {
+        cmake {
+            path "src/main/jni/CMakeLists.txt"
+        }
     }
 }
 
