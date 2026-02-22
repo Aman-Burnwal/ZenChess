@@ -12,7 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAIPersonalityStore, AIPersonality } from '../stores/aiPersonalityStore';
 import { PERSONALITIES, PersonalityDefinition } from '../config/personalities';
-import { colors, spacing, borderRadius, shadows, minTouchSize, hitSlop } from '../theme';
+import { colors, spacing, borderRadius, minTouchSize } from '../theme';
 
 // ---------------------------------------------------------------------------
 // Personality Card
@@ -188,11 +188,29 @@ export const AIPersonalitySelector: React.FC<AIPersonalitySelectorProps> = ({
             style={[styles.confirmBtn, { borderColor: activePersonality.accentColor }]}
             onPress={handleConfirm}
             activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel={`Play as ${selected}`}
           >
-            <Text style={styles.confirmBtnLabel}>Play as </Text>
-            <Text style={[styles.confirmBtnName, { color: activePersonality.accentColor }]}>
-              {selected}
-            </Text>
+            <View style={styles.confirmBtnTopRow}>
+              <Text style={styles.confirmBtnLabel}>Ready to play</Text>
+              <View
+                style={[
+                  styles.confirmBtnChip,
+                  { backgroundColor: `${activePersonality.accentColor}1A`, borderColor: activePersonality.accentColor },
+                ]}
+              >
+                <Text style={[styles.confirmBtnChipText, { color: activePersonality.accentColor }]}>Play As</Text>
+              </View>
+            </View>
+
+            <View style={styles.confirmBtnBottomRow}>
+              <Text style={[styles.confirmBtnName, { color: activePersonality.accentColor }]} numberOfLines={1}>
+                {selected}
+              </Text>
+              <View style={[styles.confirmBtnArrowWrap, { backgroundColor: activePersonality.accentColor }]}>
+                <Text style={styles.confirmBtnArrow}>→</Text>
+              </View>
+            </View>
           </TouchableOpacity>
         </View>
       </View>
@@ -360,26 +378,68 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border.slate,
   },
   confirmBtn: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
     borderWidth: 2,
-    borderRadius: borderRadius.sm,
-    paddingVertical: spacing.md,
+    borderRadius: borderRadius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
     backgroundColor: colors.primary.slate,
     shadowColor: colors.border.slate,
     shadowOffset: { width: 4, height: 4 },
     shadowOpacity: 1,
     shadowRadius: 0,
     elevation: 6,
+    gap: spacing.xs,
+  },
+  confirmBtnTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.sm,
   },
   confirmBtnLabel: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: colors.background.cream,
+    fontSize: 11,
+    fontWeight: '700',
+    color: `${colors.background.cream}CC`,
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
+  confirmBtnChip: {
+    borderWidth: 1.5,
+    borderRadius: borderRadius.full,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+  },
+  confirmBtnChipText: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
+  confirmBtnBottomRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.sm,
   },
   confirmBtnName: {
-    fontSize: 15,
+    flex: 1,
+    fontSize: 18,
     fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  confirmBtnArrowWrap: {
+    borderWidth: 2,
+    borderColor: colors.background.cream,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmBtnArrow: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: colors.background.cream,
+    lineHeight: 18,
   },
 });

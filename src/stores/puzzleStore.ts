@@ -69,7 +69,7 @@ export const usePuzzleStore = create<PuzzleStore>((set, get) => ({
     set({ isLoading: true, error: null });
     try {
       const puzzle = await fetchDailyPuzzle();
-      set({ puzzle, isLoading: false, isSheetOpen: true });
+      set({ puzzle, isLoading: false });
     } catch (e) {
       set({
         error: e instanceof Error ? e.message : 'Failed to load puzzle',

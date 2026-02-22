@@ -20,11 +20,17 @@ interface MoveItem {
   id: string;
 }
 
+const formatTime = (seconds: number): string => {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+};
+
 const TimeBadge: React.FC<{ seconds?: number }> = ({ seconds }) => {
   if (seconds === undefined) return null;
   return (
     <View style={styles.timeBadge}>
-      <Text style={styles.timeBadgeText}>+{seconds}s</Text>
+      <Text style={styles.timeBadgeText}>{formatTime(seconds)}</Text>
     </View>
   );
 };
@@ -59,11 +65,17 @@ export const MoveHistoryPanel: React.FC = () => {
   const moveTimes = useChessClock(state => state.moveTimes);
   const listRef = useRef<FlatList>(null);
 
+  const increment = useChessClock(state => state.increment);
+
   const formattedMoves: MoveItem[] = React.useMemo(() => {
     const moves: MoveItem[] = [];
     for (let i = 0; i < moveHistory.length; i += 2) {
-      const whiteTime = moveTimes[i]?.timeSpent;
-      const blackTime = moveTimes[i + 1]?.timeSpent;
+      const whiteRec = moveTimes[i];
+      const blackRec = moveTimes[i + 1];
+      
+      const whiteTime = whiteRec ? whiteRec.clockAfter + increment : undefined;
+      const blackTime = blackRec ? blackRec.clockAfter + increment : undefined;
+
       moves.push({
         moveNumber: Math.floor(i / 2) + 1,
         white: moveHistory[i] || '',

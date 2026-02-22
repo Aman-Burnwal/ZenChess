@@ -16,7 +16,7 @@ include(${REACT_ANDROID_DIR}/cmake-utils/ReactNative-application.cmake)
 get_filename_component(REPO_ROOT_DIR ${PROJECT_ROOT_DIR} DIRECTORY)
 set(NITRO_CODEGEN_DIR ${REPO_ROOT_DIR}/node_modules/react-native-nitro-modules/android/build/generated/source/codegen/jni)
 
-if(EXISTS ${NITRO_CODEGEN_DIR}/CMakeLists.txt)
+if(EXISTS ${NITRO_CODEGEN_DIR}/CMakeLists.txt AND NOT TARGET react_codegen_NitroModulesSpec)
   add_subdirectory(${NITRO_CODEGEN_DIR} nitro_codegen_build)
   target_link_libraries(${CMAKE_PROJECT_NAME} react_codegen_NitroModulesSpec)
   target_link_libraries(react_codegen_NitroModulesSpec common_flags)
