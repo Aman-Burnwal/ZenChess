@@ -10,14 +10,50 @@ project(appmodules)
 # Use the standard React Native app setup first.
 include(${REACT_ANDROID_DIR}/cmake-utils/ReactNative-application.cmake)
 
-# Ensure Nitro Modules' codegen is part of the native build when present.
-# The autolinking cmake currently doesn't include it, which causes the
-# NitroModulesSpec.h include to fail in autolinking.cpp.
+# Fix for libraries whose generated JNI codegen headers + native targets are
+# not wired into the autolinking CMake in RN 0.84 New Architecture builds.
 get_filename_component(REPO_ROOT_DIR ${PROJECT_ROOT_DIR} DIRECTORY)
-set(NITRO_CODEGEN_DIR ${REPO_ROOT_DIR}/node_modules/react-native-nitro-modules/android/build/generated/source/codegen/jni)
 
-if(EXISTS ${NITRO_CODEGEN_DIR}/CMakeLists.txt AND NOT TARGET react_codegen_NitroModulesSpec)
-  add_subdirectory(${NITRO_CODEGEN_DIR} nitro_codegen_build)
-  target_link_libraries(${CMAKE_PROJECT_NAME} react_codegen_NitroModulesSpec)
-  target_link_libraries(react_codegen_NitroModulesSpec common_flags)
-endif()
+# Helper to add a codegen library as a sub-project and link it.
+macro(add_codegen_library PKG_PATH TARGET_NAME BUILD_ALIAS)
+  set(_DIR ${REPO_ROOT_DIR}/${PKG_PATH})
+  if(EXISTS ${_DIR}/CMakeLists.txt AND NOT TARGET ${TARGET_NAME})
+    add_subdirectory(${_DIR} ${BUILD_ALIAS})
+    target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${_DIR})
+    target_link_libraries(${CMAKE_PROJECT_NAME} ${TARGET_NAME})
+    if(TARGET common_flags)
+      target_link_libraries(${TARGET_NAME} common_flags)
+    endif()
+  elseif(EXISTS ${_DIR})
+    # No CMakeLists but has headers — just add the include path
+    target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${_DIR})
+  endif()
+endmacro()
+
+add_codegen_library(
+  "node_modules/react-native-nitro-modules/android/build/generated/source/codegen/jni"
+  react_codegen_NitroModulesSpec nitro_codegen_build)
+
+add_codegen_library(
+  "node_modules/@shopify/react-native-skia/android/build/generated/source/codegen/jni"
+  react_codegen_rnskia skia_codegen_build)
+
+add_codegen_library(
+  "node_modules/react-native-reanimated/android/build/generated/source/codegen/jni"
+  react_codegen_rnreanimated reanimated_codegen_build)
+
+add_codegen_library(
+  "node_modules/react-native-worklets/android/build/generated/source/codegen/jni"
+  react_codegen_rnworklets worklets_codegen_build)
+
+add_codegen_library(
+  "node_modules/react-native-gesture-handler/android/build/generated/source/codegen/jni"
+  react_codegen_rngesturehandler_codegen gesture_handler_codegen_build)
+
+add_codegen_library(
+  "node_modules/react-native-haptic-feedback/android/build/generated/source/codegen/jni"
+  react_codegen_RNHapticFeedbackSpec haptic_feedback_codegen_build)
+
+add_codegen_library(
+  "node_modules/@react-native-async-storage/async-storage/android/build/generated/source/codegen/jni"
+  react_codegen_AsyncStorageSpec async_storage_codegen_build)

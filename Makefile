@@ -17,16 +17,16 @@ install:
 	npm install
 
 start:
-	npm start
+	npx react-native log-android & npm start
 
 dev: android
 
 android:
-	cd android && ./gradlew assembleDebug
-	adb install android/app/build/outputs/apk/debug/app-debug.apk
+	cd android && ./gradlew clean assembleDebug
+	adb install android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
 
 android-release:
-	cd android && ./gradlew assembleRelease
+	cd android && ./gradlew clean assembleRelease
 
 ios:
 	cd ios && xcodebuild -workspace ZenChess.xcworkspace -scheme ZenChess -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 15' build

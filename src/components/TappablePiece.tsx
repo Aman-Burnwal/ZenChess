@@ -54,6 +54,7 @@ export const TappablePiece: React.FC<TappablePieceProps> = ({
             height: size,
           },
           isSelected && styles.selected,
+          styles.pieceShadow,
         ]}
       >
         {piece}
@@ -71,5 +72,12 @@ const styles = StyleSheet.create({
   },
   selected: {
     zIndex: 10,
+  },
+  pieceShadow: {
+    shadowColor: '#000000',
+    shadowOffset: { width: 2, height: 2 },
+    shadowOpacity: 0.35,
+    shadowRadius: 4,
+    elevation: 6,
   },
 });

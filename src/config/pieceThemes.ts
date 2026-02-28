@@ -31,8 +31,8 @@ export const PIECE_THEMES: PieceTheme[] = [
     emoji: '♟',
     lightPieceColor: '#FAF7F2',
     darkPieceColor: '#2B2E3D',
-    boardLightColor: '#EBE3D5',
-    boardDarkColor: '#7A8C9E',
+    boardLightColor: '#FFFFFF', // White
+    boardDarkColor: '#000000',  // Black
     requiresSupporter: false,
   },
   {

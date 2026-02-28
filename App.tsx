@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, BackHandler, Alert } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
@@ -28,6 +28,7 @@ import { usePieceThemeStore } from './src/stores/pieceThemeStore';
 
 function RootRouter() {
   const currentScreen = useAppFlowStore(s => s.currentScreen);
+  const setScreen = useAppFlowStore(s => s.setScreen);
   const { loadSavedTheme } = useUiThemeStore();
   
   // App-wide initialization
@@ -48,6 +49,42 @@ function RootRouter() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Hardware Back Press handling (Android)
+  useEffect(() => {
+    const handleBackPress = () => {
+      if (currentScreen === 'home') {
+        Alert.alert(
+          'Exit App',
+          'Are you sure you want to exit?',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Exit', style: 'destructive', onPress: () => BackHandler.exitApp() },
+          ],
+          { cancelable: true }
+        );
+        return true;
+      } else if (currentScreen === 'game') {
+        Alert.alert(
+          'Leave Game?',
+          'Are you sure you want to leave? Your progress will be lost.',
+          [
+            { text: 'Stay', style: 'cancel' },
+            { text: 'Leave', style: 'destructive', onPress: () => setScreen('home') },
+          ],
+          { cancelable: true }
+        );
+        return true;
+      } else {
+        // For pregame or result, just go back to home without prompt
+        setScreen('home');
+        return true;
+      }
+    };
+
+    const subscription = BackHandler.addEventListener('hardwareBackPress', handleBackPress);
+    return () => subscription.remove();
+  }, [currentScreen, setScreen]);
+
   return (
     <View style={styles.container}>
       {currentScreen === 'home' && <HomeScreen />}
@@ -56,7 +93,7 @@ function RootRouter() {
       {currentScreen === 'result' && <ResultScreen />}
 
       {/* Global overlays */}
-      <DailyPuzzleSheet />
+      {/* <DailyPuzzleSheet /> */}
       {/* <SupportButton /> */}
     </View>
   );

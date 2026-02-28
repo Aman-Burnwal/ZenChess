@@ -1,6 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, Image } from 'react-native';
-import { TouchableOpacity } from 'react-native-gesture-handler';
+import { View, Text, StyleSheet, Image, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUiThemeStore } from '../stores/uiThemeStore';
 import { useAppFlowStore } from '../stores/appFlowStore';
@@ -20,8 +19,8 @@ export const HomeScreen: React.FC = () => {
   const user1Name = useMatchSetupStore(s => s.user1Name);
   const user2Name = useMatchSetupStore(s => s.user2Name);
 
-  const safeUser1Name = user1Name.trim() || 'User 1';
-  const safeUser2Name = user2Name.trim() || 'User 2';
+  const safeUser1Name = user1Name.trim() || '';
+  const safeUser2Name = user2Name.trim() || '';
 
   return (
     <View style={[styles.container, { paddingTop: insets.top, backgroundColor: uiTheme.bg }]}>
@@ -58,12 +57,12 @@ export const HomeScreen: React.FC = () => {
         <View style={styles.titleContainer}>
           <Image source={require('../assets/app_icon.png')} style={styles.logo} />
           <Text style={[styles.title, { color: uiTheme.text }]}>ZenChess</Text>
-          <Text style={[styles.subtitle, { color: uiTheme.textMuted }]}>
+          {/* <Text style={[styles.subtitle, { color: uiTheme.textMuted }]}>
             Players: {safeUser1Name} vs {safeUser2Name}
-          </Text>
-          <Text style={[styles.subtitleDetail, { color: uiTheme.textMuted }]}>
+          </Text> */}
+          {/* <Text style={[styles.subtitleDetail, { color: uiTheme.textMuted }]}>
             AI Style: {activePersonality.title}
-          </Text>
+          </Text> */}
         </View>
 
         {/* ── Primary Actions ── */}

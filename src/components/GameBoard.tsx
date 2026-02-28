@@ -1,5 +1,11 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { StyleSheet, useWindowDimensions, View, Image } from 'react-native';
+import {
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  Image,
+  TouchableOpacity,
+} from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   useSharedValue,
@@ -8,7 +14,16 @@ import Animated, {
   Easing,
   runOnJS,
 } from 'react-native-reanimated';
-import { Canvas, RoundedRect, Rect, Group, LinearGradient, vec, Shadow, Circle } from '@shopify/react-native-skia';
+import {
+  Canvas,
+  RoundedRect,
+  Rect,
+  Group,
+  LinearGradient,
+  vec,
+  Shadow,
+  Circle,
+} from '@shopify/react-native-skia';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 
 import { colors } from '../theme';
@@ -16,9 +31,12 @@ import { TappablePiece } from './TappablePiece';
 import { getThemeById, type PieceTheme } from '../config/pieceThemes';
 
 const BOARD_SIZE = 8;
-const BORDER_COLOR = colors.border.slate;
-const BORDER_WIDTH = 2;
+const BORDER_WIDTH = 0;
 const MOVE_DURATION = 220; // ms
+
+// ─── Classic chess board colors ───────────────────────────────────────────────
+const DEFAULT_LIGHT_COLOR = '#F0D9B5'; // warm cream
+const DEFAULT_DARK_COLOR = '#B58863'; // warm brown
 
 const hapticOptions = {
   enableVibrateFallback: true,
@@ -47,7 +65,7 @@ interface AnimatingMove {
   to: string;
   pieceType: string;
   pieceColor: 'white' | 'black';
-  capturedSquare?: string; // square of piece being captured
+  capturedSquare?: string;
 }
 
 interface GameBoardProps {
@@ -58,6 +76,13 @@ interface GameBoardProps {
   theme?: PieceTheme;
   getLegalMoves?: (square: string) => string[];
   currentTurn?: 'w' | 'b';
+  isInCheck?: boolean;
+  checkSquare?: string;
+  castlingSquares?: string[];
+  enPassantSquare?: string;
+  onPromotion?: (from: string, to: string, promotion: string) => void;
+  promotionSquare?: { from: string; to: string } | null;
+  isFlipped?: boolean;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -67,14 +92,22 @@ const FILE_LABELS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 const getSquarePosition = (
   square: string,
   _squareSize: number,
+  isFlipped: boolean = false,
 ): { file: number; rank: number } => {
-  const file = FILE_LABELS.indexOf(square[0]);
-  const rank = parseInt(square[1], 10) - 1;
-  return { file, rank: 7 - rank };
+  let file = FILE_LABELS.indexOf(square[0]);
+  let rank = parseInt(square[1], 10) - 1;
+  rank = 7 - rank; // Default chess engine: 0 is rank 8, 7 is rank 1
+
+  if (isFlipped) {
+    file = 7 - file;
+    rank = 7 - rank;
+  }
+
+  return { file, rank };
 };
 
-const getSquarePixelPos = (square: string, squareSize: number) => {
-  const { file, rank } = getSquarePosition(square, squareSize);
+const getSquarePixelPos = (square: string, squareSize: number, isFlipped: boolean = false) => {
+  const { file, rank } = getSquarePosition(square, squareSize, isFlipped);
   return {
     x: file * squareSize + BORDER_WIDTH,
     y: rank * squareSize + BORDER_WIDTH,
@@ -82,23 +115,65 @@ const getSquarePixelPos = (square: string, squareSize: number) => {
 };
 
 // ─── Skia Square ──────────────────────────────────────────────────────────────
+// Removed the LinearGradient overlay — it was washing out the board colors.
+// The squares now render their solid theme color directly.
 
-const Square: React.FC<SquareProps> = ({ x, y, size, isLight, lightColor, darkColor }) => {
+const Square: React.FC<SquareProps> = ({
+  x,
+  y,
+  size,
+  isLight,
+  lightColor,
+  darkColor,
+}) => {
   const color = isLight ? lightColor : darkColor;
+  return <Rect x={x} y={y} width={size} height={size} color={color} />;
+};
+
+// ─── Promotion Dialog ──────────────────────────────────────────────────────
+
+interface PromotionDialogProps {
+  squareSize: number;
+  pieceColor: 'white' | 'black';
+  onSelect: (piece: string) => void;
+}
+
+const PromotionDialog: React.FC<PromotionDialogProps> = ({
+  squareSize,
+  pieceColor,
+  onSelect,
+}) => {
+  const promotionPieces = ['q', 'r', 'b', 'n'];
+  const dialogSize = squareSize * 4.5;
+
   return (
-    <Group>
-      <Rect x={x} y={y} width={size} height={size} color={color}>
-        <LinearGradient
-          start={vec(x, y)}
-          end={vec(x + size, y + size)}
-          colors={[
-            isLight ? '#FFFFFF30' : '#FFFFFF15',
-            '#00000000',
-            isLight ? '#00000010' : '#00000030',
-          ]}
-        />
-      </Rect>
-    </Group>
+    <View style={styles.promotionOverlay}>
+      <View
+        style={[
+          styles.promotionDialog,
+          {
+            width: dialogSize,
+            height: squareSize,
+          },
+        ]}
+      >
+        {promotionPieces.map(piece => {
+          const pieceElement = getPieceComponent(piece, pieceColor, squareSize * 0.8);
+          return (
+            <TouchableOpacity
+              key={piece}
+              onPress={() => onSelect(piece)}
+              style={[
+                styles.promotionPiece,
+                { width: squareSize, height: squareSize },
+              ]}
+            >
+              {pieceElement}
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    </View>
   );
 };
 
@@ -113,10 +188,19 @@ interface MoveAnimationProps {
   pieceType: string;
   pieceColor: 'white' | 'black';
   onComplete: () => void;
+  isFlipped?: boolean;
 }
 
 const MoveAnimation: React.FC<MoveAnimationProps> = ({
-  fromX, fromY, toX, toY, squareSize, pieceType, pieceColor, onComplete,
+  fromX,
+  fromY,
+  toX,
+  toY,
+  squareSize,
+  pieceType,
+  pieceColor,
+  onComplete,
+  isFlipped = false,
 }) => {
   const translateX = useSharedValue(fromX);
   const translateY = useSharedValue(fromY);
@@ -128,14 +212,18 @@ const MoveAnimation: React.FC<MoveAnimationProps> = ({
       duration: MOVE_DURATION,
       easing: Easing.bezier(0.25, 0.1, 0.25, 1),
     });
-    translateY.value = withTiming(toY, {
-      duration: MOVE_DURATION,
-      easing: Easing.bezier(0.25, 0.1, 0.25, 1),
-    }, (finished) => {
-      if (finished) {
-        runOnJS(onComplete)();
-      }
-    });
+    translateY.value = withTiming(
+      toY,
+      {
+        duration: MOVE_DURATION,
+        easing: Easing.bezier(0.25, 0.1, 0.25, 1),
+      },
+      finished => {
+        if (finished) {
+          runOnJS(onComplete)();
+        }
+      },
+    );
   }
 
   const animStyle = useAnimatedStyle(() => ({
@@ -149,11 +237,11 @@ const MoveAnimation: React.FC<MoveAnimationProps> = ({
     zIndex: 50,
   }));
 
-  const PieceImg = getPieceComponent(pieceType, pieceColor);
+  const pieceElement = getPieceComponent(pieceType, pieceColor, squareSize * 0.85);
 
   return (
     <Animated.View style={animStyle}>
-      <PieceImg size={squareSize * 0.85} />
+      {pieceElement}
     </Animated.View>
   );
 };
@@ -168,20 +256,31 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   theme,
   getLegalMoves,
   currentTurn = 'w',
+  isInCheck = false,
+  checkSquare,
+  castlingSquares = [],
+  enPassantSquare,
+  onPromotion,
+  promotionSquare,
+  isFlipped = false,
 }) => {
   const activeTheme = theme ?? getThemeById('classic');
   const { width: screenWidth } = useWindowDimensions();
-  const maxAvailableWidth = Math.min(screenWidth - 48, 616);
-  const boardSize = maxAvailableWidth - BORDER_WIDTH * 2;
+  const boardSize = Math.min(screenWidth, 640);
   const squareSize = boardSize / BOARD_SIZE;
-  const totalSize = maxAvailableWidth;
+
+  // Use theme colors with fallback to classic chess colors
+  const lightColor = activeTheme?.boardLightColor ?? DEFAULT_LIGHT_COLOR;
+  const darkColor = activeTheme?.boardDarkColor ?? DEFAULT_DARK_COLOR;
 
   // ── Selection state ─────────────────────────────────────────────────────
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
   const [legalMoves, setLegalMoves] = useState<string[]>([]);
 
   // ── Animation state ─────────────────────────────────────────────────────
-  const [animatingMove, setAnimatingMove] = useState<AnimatingMove | null>(null);
+  const [animatingMove, setAnimatingMove] = useState<AnimatingMove | null>(
+    null,
+  );
   const isAnimating = animatingMove !== null;
 
   // ── Execute a move with animation ───────────────────────────────────────
@@ -190,7 +289,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       const piece = pieces.find(p => p.square === from);
       if (!piece) return;
 
-      // Check if it's a capture
       const capturedPiece = pieces.find(p => p.square === to);
 
       setAnimatingMove({
@@ -201,7 +299,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         capturedSquare: capturedPiece ? to : undefined,
       });
 
-      // Clear selection
       setSelectedSquare(null);
       setLegalMoves([]);
     },
@@ -210,7 +307,6 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
   const handleAnimationComplete = useCallback(() => {
     if (!animatingMove) return;
-    // Now actually execute the move in the store
     const success = onMove(animatingMove.from, animatingMove.to);
     if (success) {
       ReactNativeHapticFeedback.trigger('notificationSuccess', hapticOptions);
@@ -227,28 +323,29 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       if (!piece) return;
 
       const pieceIsWhite = piece.color === 'white';
-      const isCurrentPlayersPiece = (currentTurn === 'w' && pieceIsWhite) ||
-                                     (currentTurn === 'b' && !pieceIsWhite);
+      const isCurrentPlayersPiece =
+        (currentTurn === 'w' && pieceIsWhite) ||
+        (currentTurn === 'b' && !pieceIsWhite);
 
       if (selectedSquare === square) {
-        // Deselect
         setSelectedSquare(null);
         setLegalMoves([]);
         return;
       }
 
       if (selectedSquare && !isCurrentPlayersPiece) {
-        // Potential capture on an opponent piece
         if (legalMoves.includes(square)) {
           startMoveAnimation(selectedSquare, square);
           return;
         }
+        ReactNativeHapticFeedback.trigger('notificationError', hapticOptions);
+        setSelectedSquare(null);
+        setLegalMoves([]);
         return;
       }
 
       if (!isCurrentPlayersPiece) return;
 
-      // Select this piece
       setSelectedSquare(square);
       if (getLegalMoves) {
         setLegalMoves(getLegalMoves(square));
@@ -256,7 +353,16 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         setLegalMoves([]);
       }
     },
-    [locked, isAnimating, pieces, currentTurn, selectedSquare, legalMoves, getLegalMoves, startMoveAnimation],
+    [
+      locked,
+      isAnimating,
+      pieces,
+      currentTurn,
+      selectedSquare,
+      legalMoves,
+      getLegalMoves,
+      startMoveAnimation,
+    ],
   );
 
   const handleSquareTap = useCallback(
@@ -266,7 +372,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       if (legalMoves.includes(tappedSquare)) {
         startMoveAnimation(selectedSquare, tappedSquare);
       } else {
-        // Deselect
+        ReactNativeHapticFeedback.trigger('notificationError', hapticOptions);
         setSelectedSquare(null);
         setLegalMoves([]);
       }
@@ -285,13 +391,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           y: rank * squareSize + BORDER_WIDTH,
           size: squareSize,
           isLight,
-          lightColor: activeTheme.boardLightColor,
-          darkColor: activeTheme.boardDarkColor,
+          lightColor,
+          darkColor,
         });
       }
     }
     return result;
-  }, [squareSize, activeTheme]);
+  }, [squareSize, lightColor, darkColor]);
 
   // ── Highlight rects ─────────────────────────────────────────────────────
   const highlightRects = useMemo(() => {
@@ -305,18 +411,54 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     });
   }, [highlightSquares, squareSize]);
 
-  const selectedRect = useMemo(() => {
-    if (!selectedSquare) return null;
-    const { file, rank } = getSquarePosition(selectedSquare, squareSize);
+  // Check highlight
+  const checkHighlight = useMemo(() => {
+    if (!isInCheck || !checkSquare) return null;
+    const { file, rank } = getSquarePosition(checkSquare, squareSize);
     return {
       x: file * squareSize + BORDER_WIDTH,
       y: rank * squareSize + BORDER_WIDTH,
     };
-  }, [selectedSquare, squareSize]);
+  }, [isInCheck, checkSquare, squareSize]);
+
+  // Castling indicators
+  const castlingHighlights = useMemo(() => {
+    return castlingSquares.map(sq => {
+      const { file, rank } = getSquarePosition(sq, squareSize, isFlipped);
+      return {
+        x: file * squareSize + BORDER_WIDTH,
+        y: rank * squareSize + BORDER_WIDTH,
+        square: sq,
+      };
+    });
+  }, [castlingSquares, squareSize, isFlipped]);
+
+  // En passant highlight
+  const enPassantHighlight = useMemo(() => {
+    if (!enPassantSquare) return null;
+    const { file, rank } = getSquarePosition(enPassantSquare, squareSize, isFlipped);
+    return {
+      x: file * squareSize + BORDER_WIDTH,
+      y: rank * squareSize + BORDER_WIDTH,
+      cx: file * squareSize + BORDER_WIDTH + squareSize / 2,
+      cy: rank * squareSize + BORDER_WIDTH + squareSize / 2,
+    };
+  }, [enPassantSquare, squareSize, isFlipped]);
+
+  const selectedRect = useMemo(() => {
+    if (!selectedSquare) return null;
+    const { file, rank } = getSquarePosition(selectedSquare, squareSize, isFlipped);
+    return {
+      x: file * squareSize + BORDER_WIDTH,
+      y: rank * squareSize + BORDER_WIDTH,
+    };
+  }, [selectedSquare, squareSize, isFlipped]);
 
   const legalMoveIndicators = useMemo(() => {
-    return legalMoves.map(sq => {
-      const { file, rank } = getSquarePosition(sq, squareSize);
+    // Remove duplicates. e.g., promotions generate 4 moves to the same target square.
+    const uniqueMoves = Array.from(new Set(legalMoves));
+    return uniqueMoves.map(sq => {
+      const { file, rank } = getSquarePosition(sq, squareSize, isFlipped);
       const isOccupied = pieces.some(p => p.square === sq);
       return {
         cx: file * squareSize + BORDER_WIDTH + squareSize / 2,
@@ -330,41 +472,44 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   // ── Tap overlay for empty legal squares ─────────────────────────────────
   const tapOverlaySquares = useMemo(() => {
     if (!selectedSquare) return [];
-    return legalMoves
+    
+    // Deduplicate moves to handle pawn promotion targets
+    const uniqueMoves = Array.from(new Set(legalMoves));
+    
+    return uniqueMoves
       .filter(sq => !pieces.some(p => p.square === sq))
       .map(sq => {
-        const { file, rank } = getSquarePosition(sq, squareSize);
+        const { file, rank } = getSquarePosition(sq, squareSize, isFlipped);
         return {
           x: file * squareSize + BORDER_WIDTH,
           y: rank * squareSize + BORDER_WIDTH,
           square: sq,
         };
       });
-  }, [selectedSquare, legalMoves, pieces, squareSize]);
+  }, [selectedSquare, legalMoves, pieces, squareSize, isFlipped]);
 
-  // ── Determine which pieces to hide during animation ─────────────────────
+  // ── Hidden squares during animation ────────────────────────────────────
   const hiddenSquares = useMemo(() => {
     if (!animatingMove) return new Set<string>();
     const set = new Set<string>();
-    set.add(animatingMove.from); // hide piece at origin
+    set.add(animatingMove.from);
     if (animatingMove.capturedSquare) {
-      set.add(animatingMove.capturedSquare); // hide captured piece
+      set.add(animatingMove.capturedSquare);
     }
     return set;
   }, [animatingMove]);
 
   // ── Render piece ────────────────────────────────────────────────────────
   const renderPiece = (piece: PieceData) => {
-    // Hide pieces involved in animation
     if (hiddenSquares.has(piece.square)) return null;
 
-    const pos = getSquarePixelPos(piece.square, squareSize);
-    const PieceComponent = getPieceComponent(piece.type, piece.color);
+    const pos = getSquarePixelPos(piece.square, squareSize, isFlipped);
+    const pieceElement = getPieceComponent(piece.type, piece.color, squareSize * 0.85);
 
     return (
       <TappablePiece
         key={piece.square}
-        piece={<PieceComponent size={squareSize * 0.85} />}
+        piece={pieceElement}
         x={pos.x}
         y={pos.y}
         size={squareSize}
@@ -379,58 +524,54 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   // ── Animation overlay positions ─────────────────────────────────────────
   const animOverlay = useMemo(() => {
     if (!animatingMove) return null;
-    const from = getSquarePixelPos(animatingMove.from, squareSize);
-    const to = getSquarePixelPos(animatingMove.to, squareSize);
+    const from = getSquarePixelPos(animatingMove.from, squareSize, isFlipped);
+    const to = getSquarePixelPos(animatingMove.to, squareSize, isFlipped);
     return { fromX: from.x, fromY: from.y, toX: to.x, toY: to.y };
-  }, [animatingMove, squareSize]);
+  }, [animatingMove, squareSize, isFlipped]);
 
   return (
-    <View style={[styles.container, { width: totalSize, height: totalSize }]}>
-      <Canvas style={styles.canvas}>
-        <Group>
-          <Shadow dx={0} dy={8} blur={24} color="#00000040" />
-          <RoundedRect
-            x={0} y={0}
-            width={totalSize} height={totalSize}
-            r={6} color={BORDER_COLOR}
-          >
-            <LinearGradient
-              start={vec(0, 0)}
-              end={vec(0, totalSize)}
-              colors={['#FFFFFF30', '#00000030']}
-            />
-          </RoundedRect>
-        </Group>
-
-        <Group>
-          <Shadow dx={0} dy={2} blur={4} color="#00000080" inner />
-          <Rect
-            x={BORDER_WIDTH} y={BORDER_WIDTH}
-            width={boardSize} height={boardSize}
-            color={BORDER_COLOR}
-          />
-        </Group>
-
+    // ⚠️ Removed justifyContent/alignItems: center — these shift the coordinate
+    // system so absolutely-positioned pieces don't line up with Skia squares.
+    <View style={{ width: boardSize, height: boardSize }}>
+      <Canvas style={StyleSheet.absoluteFill}>
         {squares.map((square, index) => (
           <Square
             key={index}
-            x={square.x} y={square.y}
-            size={square.size} isLight={square.isLight}
-            lightColor={square.lightColor} darkColor={square.darkColor}
+            x={square.x}
+            y={square.y}
+            size={square.size}
+            isLight={square.isLight}
+            lightColor={square.lightColor}
+            darkColor={square.darkColor}
           />
         ))}
 
         {/* Last-move highlights */}
         {highlightRects.map(({ x, y, square }) => (
           <Group key={square}>
-            <Rect x={x} y={y} width={squareSize} height={squareSize}
-              color="#F4D03F" opacity={0.3} />
-            <RoundedRect x={x + 2} y={y + 2}
-              width={squareSize - 4} height={squareSize - 4}
-              r={4} color="transparent" style="stroke" strokeWidth={3}
+            <Rect
+              x={x}
+              y={y}
+              width={squareSize}
+              height={squareSize}
+              color="#F4D03F"
+              opacity={0.3}
+            />
+            <RoundedRect
+              x={x + 2}
+              y={y + 2}
+              width={squareSize - 4}
+              height={squareSize - 4}
+              r={4}
+              color="transparent"
+              style="stroke"
+              strokeWidth={3}
             >
-              <LinearGradient start={vec(x, y)} end={vec(x + squareSize, y + squareSize)}
-                colors={['#FFE66D', '#F4D03F']} />
+              <LinearGradient
+                start={vec(x, y)}
+                end={vec(x + squareSize, y + squareSize)}
+                colors={['#FFE66D', '#F4D03F']}
+              />
               <Shadow dx={0} dy={0} blur={4} color="#FFE66D80" />
             </RoundedRect>
           </Group>
@@ -438,20 +579,83 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
         {/* Selected square highlight */}
         {selectedRect && (
-          <Rect x={selectedRect.x} y={selectedRect.y}
-            width={squareSize} height={squareSize}
-            color={colors.accent.teal} opacity={0.35} />
+          <Rect
+            x={selectedRect.x}
+            y={selectedRect.y}
+            width={squareSize}
+            height={squareSize}
+            color={colors.accent.teal}
+            opacity={0.35}
+          />
+        )}
+
+        {/* Check highlight - red */}
+        {checkHighlight && (
+          <Rect
+            x={checkHighlight.x}
+            y={checkHighlight.y}
+            width={squareSize}
+            height={squareSize}
+            color="#EF4444"
+            opacity={0.45}
+          />
+        )}
+
+        {/* Castling indicators - blue glow */}
+        {castlingHighlights.map(({ x, y, square }) => (
+          <RoundedRect
+            key={`castling-${square}`}
+            x={x + 3}
+            y={y + 3}
+            width={squareSize - 6}
+            height={squareSize - 6}
+            r={6}
+            color="transparent"
+            style="stroke"
+            strokeWidth={2}
+            opacity={0.6}
+          >
+            <LinearGradient
+              start={vec(x, y)}
+              end={vec(x + squareSize, y + squareSize)}
+              colors={['#60A5FA', '#3B82F6']}
+            />
+          </RoundedRect>
+        ))}
+
+        {/* En passant highlight - purple */}
+        {enPassantHighlight && (
+          <Circle
+            cx={enPassantHighlight.cx}
+            cy={enPassantHighlight.cy}
+            r={squareSize * 0.18}
+            color="#A855F7"
+            opacity={0.6}
+          />
         )}
 
         {/* Legal move indicators */}
         {legalMoveIndicators.map(({ cx, cy, square, isCapture }) =>
           isCapture ? (
-            <Circle key={`legal-${square}`} cx={cx} cy={cy}
-              r={squareSize * 0.42} color={colors.accent.teal}
-              opacity={0.45} style="stroke" strokeWidth={3} />
+            <Circle
+              key={`legal-${square}`}
+              cx={cx}
+              cy={cy}
+              r={squareSize * 0.42}
+              color={colors.accent.teal}
+              opacity={0.45}
+              style="stroke"
+              strokeWidth={3}
+            />
           ) : (
-            <Circle key={`legal-${square}`} cx={cx} cy={cy}
-              r={squareSize * 0.14} color={colors.accent.teal} opacity={0.5} />
+            <Circle
+              key={`legal-${square}`}
+              cx={cx}
+              cy={cy}
+              r={squareSize * 0.14}
+              color={colors.accent.teal}
+              opacity={0.5}
+            />
           ),
         )}
       </Canvas>
@@ -470,6 +674,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           pieceType={animatingMove.pieceType}
           pieceColor={animatingMove.pieceColor}
           onComplete={handleAnimationComplete}
+          isFlipped={isFlipped}
         />
       )}
 
@@ -481,12 +686,31 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         });
         return (
           <GestureDetector key={`tap-${square}`} gesture={tapGesture}>
-            <View style={[styles.tapTarget, {
-              left: x, top: y, width: squareSize, height: squareSize,
-            }]} />
+            <View
+              style={[
+                styles.tapTarget,
+                {
+                  left: x,
+                  top: y,
+                  width: squareSize,
+                  height: squareSize,
+                },
+              ]}
+            />
           </GestureDetector>
         );
       })}
+
+      {/* Promotion Dialog */}
+      {promotionSquare && (
+        <PromotionDialog
+          squareSize={squareSize}
+          pieceColor={currentTurn === 'w' ? 'white' : 'black'}
+          onSelect={piece => {
+            onPromotion?.(promotionSquare.from, promotionSquare.to, piece);
+          }}
+        />
+      )}
     </View>
   );
 };
@@ -515,20 +739,20 @@ const PIECE_IMAGES = {
 const getPieceComponent = (
   type: string,
   color: 'white' | 'black',
-): React.FC<{ size: number }> => {
+  size: number,
+): React.ReactElement => {
   const imageSource =
     PIECE_IMAGES[color][type as keyof typeof PIECE_IMAGES.white] ||
     PIECE_IMAGES[color].p;
-  const PieceImg: React.FC<{ size: number }> = ({ size }) => (
+    
+  return (
     <Image
       source={imageSource}
       style={{ width: size, height: size }}
       resizeMode="contain"
     />
   );
-  return PieceImg;
 };
-
 const styles = StyleSheet.create({
   container: {
     justifyContent: 'center',
@@ -541,5 +765,29 @@ const styles = StyleSheet.create({
   tapTarget: {
     position: 'absolute',
     zIndex: 5,
+  },
+  promotionOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+    zIndex: 100,
+  },
+  promotionDialog: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(255, 255, 255, 0.95)',
+    borderRadius: 16,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.4)',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.25,
+    shadowRadius: 12,
+    elevation: 10,
+  },
+  promotionPiece: {
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 });

@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TextInput } from 'react-native';
-import { TouchableOpacity } from 'react-native-gesture-handler';
+import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUiThemeStore } from '../stores/uiThemeStore';
 import { useAppFlowStore } from '../stores/appFlowStore';
@@ -215,7 +214,7 @@ export const PreGameScreen: React.FC = () => {
         </View>
 
         {/* ── AI Style Selection ── */}
-        <View style={styles.section}>
+        {/* <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: uiTheme.textMuted }]}>AI STYLE</Text>
           <View style={[styles.columnGroup, { backgroundColor: uiTheme.card, borderColor: uiTheme.border }]}>
             {PERSONALITIES.map((p, i, arr) => (
@@ -245,7 +244,7 @@ export const PreGameScreen: React.FC = () => {
               </TouchableOpacity>
             ))}
           </View>
-        </View>
+        </View> */}
 
         <View style={styles.startMatchWrap}>
           <TouchableOpacity

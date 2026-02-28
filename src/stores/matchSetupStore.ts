@@ -2,8 +2,8 @@ import { create } from 'zustand';
 
 export type SideChoice = 'white' | 'black' | 'random';
 
-const DEFAULT_USER1_NAME = 'User 1';
-const DEFAULT_USER2_NAME = 'User 2';
+const DEFAULT_USER1_NAME = 'Aman';
+const DEFAULT_USER2_NAME = 'Aayush';
 
 const normalizeName = (name: string, fallback: string): string => {
   const trimmed = name.trim();
