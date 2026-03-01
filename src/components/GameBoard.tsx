@@ -48,7 +48,8 @@ const hapticOptions = {
 interface SquareProps {
   x: number;
   y: number;
-  size: number;
+  width: number;
+  height: number;
   isLight: boolean;
   lightColor: string;
   darkColor: string;
@@ -83,6 +84,10 @@ interface GameBoardProps {
   onPromotion?: (from: string, to: string, promotion: string) => void;
   promotionSquare?: { from: string; to: string } | null;
   isFlipped?: boolean;
+  /** Explicit pixel width for the board. Overrides auto-sizing. */
+  boardWidth?: number;
+  /** Explicit pixel height for the board. Overrides auto-sizing. */
+  boardHeight?: number;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -91,7 +96,6 @@ const FILE_LABELS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 
 const getSquarePosition = (
   square: string,
-  _squareSize: number,
   isFlipped: boolean = false,
 ): { file: number; rank: number } => {
   let file = FILE_LABELS.indexOf(square[0]);
@@ -106,11 +110,11 @@ const getSquarePosition = (
   return { file, rank };
 };
 
-const getSquarePixelPos = (square: string, squareSize: number, isFlipped: boolean = false) => {
-  const { file, rank } = getSquarePosition(square, squareSize, isFlipped);
+const getSquarePixelPos = (square: string, squareWidth: number, squareHeight: number, isFlipped: boolean = false) => {
+  const { file, rank } = getSquarePosition(square, isFlipped);
   return {
-    x: file * squareSize + BORDER_WIDTH,
-    y: rank * squareSize + BORDER_WIDTH,
+    x: file * squareWidth + BORDER_WIDTH,
+    y: rank * squareHeight + BORDER_WIDTH,
   };
 };
 
@@ -121,13 +125,14 @@ const getSquarePixelPos = (square: string, squareSize: number, isFlipped: boolea
 const Square: React.FC<SquareProps> = ({
   x,
   y,
-  size,
+  width,
+  height,
   isLight,
   lightColor,
   darkColor,
 }) => {
   const color = isLight ? lightColor : darkColor;
-  return <Rect x={x} y={y} width={size} height={size} color={color} />;
+  return <Rect x={x} y={y} width={width} height={height} color={color} />;
 };
 
 // ─── Promotion Dialog ──────────────────────────────────────────────────────
@@ -263,11 +268,18 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   onPromotion,
   promotionSquare,
   isFlipped = false,
+  boardWidth: widthProp,
+  boardHeight: heightProp,
 }) => {
   const activeTheme = theme ?? getThemeById('classic');
   const { width: screenWidth } = useWindowDimensions();
-  const boardSize = Math.min(screenWidth, 640);
-  const squareSize = boardSize / BOARD_SIZE;
+  
+  // Use explicit width/height if provided. Otherwise default to a square based on screenWidth.
+  const bWidth = widthProp ?? Math.min(screenWidth, 640);
+  const bHeight = heightProp ?? bWidth;
+  
+  const squareWidth = bWidth / BOARD_SIZE;
+  const squareHeight = bHeight / BOARD_SIZE;
 
   // Use theme colors with fallback to classic chess colors
   const lightColor = activeTheme?.boardLightColor ?? DEFAULT_LIGHT_COLOR;
@@ -387,9 +399,10 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       for (let file = 0; file < BOARD_SIZE; file++) {
         const isLight = (file + rank) % 2 === 0;
         result.push({
-          x: file * squareSize + BORDER_WIDTH,
-          y: rank * squareSize + BORDER_WIDTH,
-          size: squareSize,
+          x: file * squareWidth + BORDER_WIDTH,
+          y: rank * squareHeight + BORDER_WIDTH,
+          width: squareWidth,
+          height: squareHeight,
           isLight,
           lightColor,
           darkColor,
@@ -397,77 +410,77 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       }
     }
     return result;
-  }, [squareSize, lightColor, darkColor]);
+  }, [squareWidth, squareHeight, lightColor, darkColor]);
 
   // ── Highlight rects ─────────────────────────────────────────────────────
   const highlightRects = useMemo(() => {
     return highlightSquares.map(sq => {
-      const { file, rank } = getSquarePosition(sq, squareSize);
+      const { file, rank } = getSquarePosition(sq);
       return {
-        x: file * squareSize + BORDER_WIDTH,
-        y: rank * squareSize + BORDER_WIDTH,
+        x: file * squareWidth + BORDER_WIDTH,
+        y: rank * squareHeight + BORDER_WIDTH,
         square: sq,
       };
     });
-  }, [highlightSquares, squareSize]);
+  }, [highlightSquares, squareWidth, squareHeight]);
 
   // Check highlight
   const checkHighlight = useMemo(() => {
     if (!isInCheck || !checkSquare) return null;
-    const { file, rank } = getSquarePosition(checkSquare, squareSize);
+    const { file, rank } = getSquarePosition(checkSquare);
     return {
-      x: file * squareSize + BORDER_WIDTH,
-      y: rank * squareSize + BORDER_WIDTH,
+      x: file * squareWidth + BORDER_WIDTH,
+      y: rank * squareHeight + BORDER_WIDTH,
     };
-  }, [isInCheck, checkSquare, squareSize]);
+  }, [isInCheck, checkSquare, squareWidth, squareHeight]);
 
   // Castling indicators
   const castlingHighlights = useMemo(() => {
     return castlingSquares.map(sq => {
-      const { file, rank } = getSquarePosition(sq, squareSize, isFlipped);
+      const { file, rank } = getSquarePosition(sq, isFlipped);
       return {
-        x: file * squareSize + BORDER_WIDTH,
-        y: rank * squareSize + BORDER_WIDTH,
+        x: file * squareWidth + BORDER_WIDTH,
+        y: rank * squareHeight + BORDER_WIDTH,
         square: sq,
       };
     });
-  }, [castlingSquares, squareSize, isFlipped]);
+  }, [castlingSquares, squareWidth, squareHeight, isFlipped]);
 
   // En passant highlight
   const enPassantHighlight = useMemo(() => {
     if (!enPassantSquare) return null;
-    const { file, rank } = getSquarePosition(enPassantSquare, squareSize, isFlipped);
+    const { file, rank } = getSquarePosition(enPassantSquare, isFlipped);
     return {
-      x: file * squareSize + BORDER_WIDTH,
-      y: rank * squareSize + BORDER_WIDTH,
-      cx: file * squareSize + BORDER_WIDTH + squareSize / 2,
-      cy: rank * squareSize + BORDER_WIDTH + squareSize / 2,
+      x: file * squareWidth + BORDER_WIDTH,
+      y: rank * squareHeight + BORDER_WIDTH,
+      cx: file * squareWidth + BORDER_WIDTH + squareWidth / 2,
+      cy: rank * squareHeight + BORDER_WIDTH + squareHeight / 2,
     };
-  }, [enPassantSquare, squareSize, isFlipped]);
+  }, [enPassantSquare, squareWidth, squareHeight, isFlipped]);
 
   const selectedRect = useMemo(() => {
     if (!selectedSquare) return null;
-    const { file, rank } = getSquarePosition(selectedSquare, squareSize, isFlipped);
+    const { file, rank } = getSquarePosition(selectedSquare, isFlipped);
     return {
-      x: file * squareSize + BORDER_WIDTH,
-      y: rank * squareSize + BORDER_WIDTH,
+      x: file * squareWidth + BORDER_WIDTH,
+      y: rank * squareHeight + BORDER_WIDTH,
     };
-  }, [selectedSquare, squareSize, isFlipped]);
+  }, [selectedSquare, squareWidth, squareHeight, isFlipped]);
 
   const legalMoveIndicators = useMemo(() => {
     // Remove duplicates. e.g., promotions generate 4 moves to the same target square.
     const uniqueMoves = Array.from(new Set(legalMoves));
     return uniqueMoves.map(sq => {
-      const { file, rank } = getSquarePosition(sq, squareSize, isFlipped);
+      const { file, rank } = getSquarePosition(sq, isFlipped);
       const isOccupied = pieces.some(p => p.square === sq);
       return {
-        cx: file * squareSize + BORDER_WIDTH + squareSize / 2,
-        cy: rank * squareSize + BORDER_WIDTH + squareSize / 2,
+        cx: file * squareWidth + BORDER_WIDTH + squareWidth / 2,
+        cy: rank * squareHeight + BORDER_WIDTH + squareHeight / 2,
         square: sq,
         isCapture: isOccupied,
       };
     });
-  }, [legalMoves, squareSize, pieces]);
+  }, [legalMoves, squareWidth, squareHeight, pieces]);
 
   // ── Tap overlay for empty legal squares ─────────────────────────────────
   const tapOverlaySquares = useMemo(() => {
@@ -479,14 +492,14 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     return uniqueMoves
       .filter(sq => !pieces.some(p => p.square === sq))
       .map(sq => {
-        const { file, rank } = getSquarePosition(sq, squareSize, isFlipped);
+        const { file, rank } = getSquarePosition(sq, isFlipped);
         return {
-          x: file * squareSize + BORDER_WIDTH,
-          y: rank * squareSize + BORDER_WIDTH,
+          x: file * squareWidth + BORDER_WIDTH,
+          y: rank * squareHeight + BORDER_WIDTH,
           square: sq,
         };
       });
-  }, [selectedSquare, legalMoves, pieces, squareSize, isFlipped]);
+  }, [selectedSquare, legalMoves, pieces, squareWidth, squareHeight, isFlipped]);
 
   // ── Hidden squares during animation ────────────────────────────────────
   const hiddenSquares = useMemo(() => {
@@ -503,16 +516,17 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   const renderPiece = (piece: PieceData) => {
     if (hiddenSquares.has(piece.square)) return null;
 
-    const pos = getSquarePixelPos(piece.square, squareSize, isFlipped);
-    const pieceElement = getPieceComponent(piece.type, piece.color, squareSize * 0.85);
+    const { file, rank } = getSquarePosition(piece.square, isFlipped);
+    const pieceElement = getPieceComponent(piece.type, piece.color, Math.min(squareWidth, squareHeight) * 0.85);
 
     return (
       <TappablePiece
         key={piece.square}
         piece={pieceElement}
-        x={pos.x}
-        y={pos.y}
-        size={squareSize}
+        x={file * squareWidth + BORDER_WIDTH}
+        y={rank * squareHeight + BORDER_WIDTH}
+        width={squareWidth}
+        height={squareHeight}
         square={piece.square}
         isSelected={selectedSquare === piece.square}
         onTap={handlePieceTap}
@@ -524,25 +538,24 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   // ── Animation overlay positions ─────────────────────────────────────────
   const animOverlay = useMemo(() => {
     if (!animatingMove) return null;
-    const from = getSquarePixelPos(animatingMove.from, squareSize, isFlipped);
-    const to = getSquarePixelPos(animatingMove.to, squareSize, isFlipped);
+    const from = getSquarePixelPos(animatingMove.from, squareWidth, squareHeight, isFlipped);
+    const to = getSquarePixelPos(animatingMove.to, squareWidth, squareHeight, isFlipped);
     return { fromX: from.x, fromY: from.y, toX: to.x, toY: to.y };
-  }, [animatingMove, squareSize, isFlipped]);
+  }, [animatingMove, squareWidth, squareHeight, isFlipped]);
 
   return (
     // ⚠️ Removed justifyContent/alignItems: center — these shift the coordinate
     // system so absolutely-positioned pieces don't line up with Skia squares.
-    <View style={{ width: boardSize, height: boardSize }}>
+    <View style={{ width: bWidth, height: bHeight }}>
       <Canvas style={StyleSheet.absoluteFill}>
         {squares.map((square, index) => (
-          <Square
+          <Rect
             key={index}
             x={square.x}
             y={square.y}
-            size={square.size}
-            isLight={square.isLight}
-            lightColor={square.lightColor}
-            darkColor={square.darkColor}
+            width={square.width}
+            height={square.height}
+            color={square.isLight ? square.lightColor : square.darkColor}
           />
         ))}
 
@@ -552,16 +565,16 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             <Rect
               x={x}
               y={y}
-              width={squareSize}
-              height={squareSize}
+              width={squareWidth}
+              height={squareHeight}
               color="#F4D03F"
               opacity={0.3}
             />
             <RoundedRect
               x={x + 2}
               y={y + 2}
-              width={squareSize - 4}
-              height={squareSize - 4}
+              width={squareWidth - 4}
+              height={squareHeight - 4}
               r={4}
               color="transparent"
               style="stroke"
@@ -569,7 +582,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             >
               <LinearGradient
                 start={vec(x, y)}
-                end={vec(x + squareSize, y + squareSize)}
+                end={vec(x + squareWidth, y + squareHeight)}
                 colors={['#FFE66D', '#F4D03F']}
               />
               <Shadow dx={0} dy={0} blur={4} color="#FFE66D80" />
@@ -582,8 +595,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           <Rect
             x={selectedRect.x}
             y={selectedRect.y}
-            width={squareSize}
-            height={squareSize}
+            width={squareWidth}
+            height={squareHeight}
             color={colors.accent.teal}
             opacity={0.35}
           />
@@ -594,8 +607,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           <Rect
             x={checkHighlight.x}
             y={checkHighlight.y}
-            width={squareSize}
-            height={squareSize}
+            width={squareWidth}
+            height={squareHeight}
             color="#EF4444"
             opacity={0.45}
           />
@@ -607,8 +620,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             key={`castling-${square}`}
             x={x + 3}
             y={y + 3}
-            width={squareSize - 6}
-            height={squareSize - 6}
+            width={squareWidth - 6}
+            height={squareHeight - 6}
             r={6}
             color="transparent"
             style="stroke"
@@ -617,7 +630,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           >
             <LinearGradient
               start={vec(x, y)}
-              end={vec(x + squareSize, y + squareSize)}
+              end={vec(x + squareWidth, y + squareHeight)}
               colors={['#60A5FA', '#3B82F6']}
             />
           </RoundedRect>
@@ -628,7 +641,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           <Circle
             cx={enPassantHighlight.cx}
             cy={enPassantHighlight.cy}
-            r={squareSize * 0.18}
+            r={Math.min(squareWidth, squareHeight) * 0.18}
             color="#A855F7"
             opacity={0.6}
           />
@@ -641,7 +654,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               key={`legal-${square}`}
               cx={cx}
               cy={cy}
-              r={squareSize * 0.42}
+              r={Math.min(squareWidth, squareHeight) * 0.42}
               color={colors.accent.teal}
               opacity={0.45}
               style="stroke"
@@ -652,7 +665,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               key={`legal-${square}`}
               cx={cx}
               cy={cy}
-              r={squareSize * 0.14}
+              r={Math.min(squareWidth, squareHeight) * 0.14}
               color={colors.accent.teal}
               opacity={0.5}
             />
@@ -670,7 +683,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           fromY={animOverlay.fromY}
           toX={animOverlay.toX}
           toY={animOverlay.toY}
-          squareSize={squareSize}
+          squareSize={Math.min(squareWidth, squareHeight)}
           pieceType={animatingMove.pieceType}
           pieceColor={animatingMove.pieceColor}
           onComplete={handleAnimationComplete}
@@ -692,8 +705,8 @@ export const GameBoard: React.FC<GameBoardProps> = ({
                 {
                   left: x,
                   top: y,
-                  width: squareSize,
-                  height: squareSize,
+                  width: squareWidth,
+                  height: squareHeight,
                 },
               ]}
             />
@@ -704,7 +717,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
       {/* Promotion Dialog */}
       {promotionSquare && (
         <PromotionDialog
-          squareSize={squareSize}
+          squareSize={Math.min(squareWidth, squareHeight)}
           pieceColor={currentTurn === 'w' ? 'white' : 'black'}
           onSelect={piece => {
             onPromotion?.(promotionSquare.from, promotionSquare.to, piece);

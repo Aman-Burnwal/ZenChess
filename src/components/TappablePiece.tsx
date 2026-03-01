@@ -17,7 +17,8 @@ interface TappablePieceProps {
   piece: React.ReactNode;
   x: number;
   y: number;
-  size: number;
+  width: number;
+  height: number;
   square: string;
   isSelected: boolean;
   onTap: (square: string) => void;
@@ -28,7 +29,8 @@ export const TappablePiece: React.FC<TappablePieceProps> = ({
   piece,
   x,
   y,
-  size,
+  width,
+  height,
   square,
   isSelected,
   onTap,
@@ -50,8 +52,8 @@ export const TappablePiece: React.FC<TappablePieceProps> = ({
           {
             left: x,
             top: y,
-            width: size,
-            height: size,
+            width,
+            height,
           },
           isSelected && styles.selected,
           styles.pieceShadow,

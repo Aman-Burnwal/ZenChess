@@ -52,12 +52,10 @@ const normalise = (raw: any): DailyPuzzle => {
 /** Attempt to load a puzzle from the local cache; returns null on miss. */
 export const getCachedPuzzle = async (): Promise<DailyPuzzle | null> => {
   try {
-    const [cached, cachedDate] = await AsyncStorage.multiGet([
-      CACHE_KEY,
-      CACHE_DATE_KEY,
+    const [puzzleJson, dateStr] = await Promise.all([
+      AsyncStorage.getItem(CACHE_KEY),
+      AsyncStorage.getItem(CACHE_DATE_KEY),
     ]);
-    const puzzleJson = cached[1];
-    const dateStr = cachedDate[1];
 
     if (puzzleJson && dateStr === todayString()) {
       return JSON.parse(puzzleJson) as DailyPuzzle;
@@ -71,9 +69,9 @@ export const getCachedPuzzle = async (): Promise<DailyPuzzle | null> => {
 /** Persist a puzzle and the current date to AsyncStorage. */
 export const cachePuzzle = async (puzzle: DailyPuzzle): Promise<void> => {
   try {
-    await AsyncStorage.multiSet([
-      [CACHE_KEY, JSON.stringify(puzzle)],
-      [CACHE_DATE_KEY, todayString()],
+    await Promise.all([
+      AsyncStorage.setItem(CACHE_KEY, JSON.stringify(puzzle)),
+      AsyncStorage.setItem(CACHE_DATE_KEY, todayString()),
     ]);
   } catch {
     // best-effort; non-fatal

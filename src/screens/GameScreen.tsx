@@ -31,6 +31,7 @@ import { useAppFlowStore } from '../stores/appFlowStore';
 import { useMatchSetupStore } from '../stores/matchSetupStore';
 import { colors, spacing, borderRadius, shadows } from '../theme';
 import { Chess } from 'chess.js';
+import { lockToLandscape, lockToPortrait } from '../utils/orientationUtils';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -85,9 +86,17 @@ export const GameScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
 
+  // ── Lock to landscape while on the chess board screen ──────────────────
+  useEffect(() => {
+    lockToLandscape();
+    return () => {
+      lockToPortrait();
+    };
+  }, []);
+
   // Detect orientation — recalculated automatically on rotation via useWindowDimensions
   const isLandscape = screenWidth > screenHeight;
-
+  
   const setScreen = useAppFlowStore(s => s.setScreen);
   const whitePlayerName = useMatchSetupStore(s => s.whitePlayerName);
   const blackPlayerName = useMatchSetupStore(s => s.blackPlayerName);
@@ -384,10 +393,14 @@ export const GameScreen: React.FC = () => {
   const safeWidth = screenWidth - insets.left - insets.right;
   const safeHeight = screenHeight - insets.top - insets.bottom;
 
-  // In landscape: board is limited by height. In portrait: limited by width.
+  // In landscape: the right panel takes 20% width, so the board has 80% width.
+  // We also cap by safeHeight so the board NEVER overflows vertically.
+  // Keep the board square — Skia Canvas renders best as a square and avoids black screen.
   const boardSize = isLandscape
-    ? Math.min(safeHeight - 32, safeWidth * 0.55, 640)
-    : Math.min(safeWidth, 640);
+    ? Math.min(Math.floor(safeWidth * 0.80), safeHeight)
+    : Math.min(safeWidth, 560);
+  const boardWidth = boardSize;
+  const boardHeight = boardSize;
 
   // ---------------------------------------------------------------------------
   // Derived UI values
@@ -396,10 +409,27 @@ export const GameScreen: React.FC = () => {
   const turnColorLabel = currentTurn === 'w' ? 'White' : 'Black';
   const currentPlayerName =
     currentTurn === 'w' ? whitePlayerName : blackPlayerName;
-  const avatarLetter = (currentPlayerName || 'A').charAt(0).toUpperCase();
+
+  // Compact per-player card used in landscape right panel
+  const makePlayerCard = (name: string, colorLabel: 'White' | 'Black', isActive: boolean) => {
+    const letter = (name || colorLabel).charAt(0).toUpperCase();
+    const avatarBg = colorLabel === 'White' ? '#CDA882' : '#444';
+    return (
+      <View style={[styles.playerCard, { backgroundColor: uiTheme.bgElevated, borderColor: isActive ? uiTheme.accent : uiTheme.border }]}>
+        {isActive && <View style={[styles.activeSideStrip, { backgroundColor: uiTheme.accent }]} />}
+        <View style={[styles.playerAvatar, { backgroundColor: avatarBg }]}>
+          <Text style={styles.playerAvatarText}>{letter}</Text>
+        </View>
+        <View>
+          <Text style={[styles.playerName, { color: uiTheme.text }]} numberOfLines={1}>{name || colorLabel}</Text>
+          <Text style={[styles.playerColor, { color: uiTheme.textMuted }]}>{colorLabel}{isActive && !isGameOver ? ' · to move' : ''}</Text>
+        </View>
+      </View>
+    );
+  };
 
   // ---------------------------------------------------------------------------
-  // Sub-views (shared between portrait/landscape)
+  // Sub-views
   // ---------------------------------------------------------------------------
 
   const headerCard = (
@@ -415,7 +445,7 @@ export const GameScreen: React.FC = () => {
     >
       <View style={styles.headerLeft}>
         <View style={[styles.avatarCircle, { backgroundColor: '#CDA882' }]}>
-          <Text style={styles.avatarText}>{avatarLetter}</Text>
+          <Text style={styles.avatarText}>{(currentPlayerName || 'A').charAt(0).toUpperCase()}</Text>
           <View
             style={[
               styles.turnDotAbsolute,
@@ -451,13 +481,8 @@ export const GameScreen: React.FC = () => {
   );
 
   const boardView = (
-    <View style={[styles.boardContainer, { backgroundColor: uiTheme.bg }]}>
-      <View
-        style={[
-          styles.boardShell,
-          { ...shadows.board, width: boardSize, height: boardSize },
-        ]}
-      >
+    <View style={styles.boardContainer}>
+      <View style={[styles.boardShell, { ...shadows.board, width: boardWidth, height: boardHeight }]}>
         <GameBoard
           pieces={pieces}
           onMove={handleMove}
@@ -472,6 +497,8 @@ export const GameScreen: React.FC = () => {
           enPassantSquare={enPassantSquare}
           promotionSquare={promotionSquare}
           onPromotion={handlePromotion}
+          boardWidth={boardWidth}
+          boardHeight={boardHeight}
         />
       </View>
     </View>
@@ -566,23 +593,92 @@ export const GameScreen: React.FC = () => {
                 },
           ]}
         >
-          {isZenMode && (
+          {/* Timer overlay: only shown in portrait mode. In landscape it lives inside the right panel. */}
+          {isZenMode && !isLandscape && (
             <View style={styles.timerContainer}>
               <Timer />
             </View>
           )}
 
           {isLandscape ? (
-            // ── Landscape: board left, controls stacked right ─────────────
+            // ── Landscape: board left, panel right ────────────────────────
             <>
+              {/* Left: board */}
               <View style={styles.landscapeLeft}>
-                <CapturedPieces capturedPieces={capturedPieces} />
                 {boardView}
               </View>
-              <View style={styles.landscapeRight}>
-                {headerCard}
+
+              {/* Right panel: pinned top/bottom player cards, centered controls */}
+              <View style={[styles.landscapeRight, { paddingRight: Math.max(spacing.sm, insets.right) }]}>
+
+                {/* BLACK player card — top */}
+                {makePlayerCard(blackPlayerName, 'Black', currentTurn === 'b' && !isGameOver)}
+
+                {/* Divider */}
+                <View style={[styles.rpDivider, { backgroundColor: uiTheme.border }]} />
+
+                {/* Game phase / status */}
+                <View style={[styles.rpStatusRow]}>
+                  {isGameOver ? (
+                    <View style={[styles.rpBadge, { backgroundColor: '#FFE4E4' }]}>
+                      <Text style={[styles.rpBadgeText, { color: '#B91C1C' }]}>{isCheckmate ? '♛ Mate' : '½ Draw'}</Text>
+                    </View>
+                  ) : (
+                    <View style={[styles.rpBadge, { backgroundColor: uiTheme.card }]}>
+                      <Text style={[styles.rpBadgeText, { color: uiTheme.textMuted }]}>{gamePhase}</Text>
+                    </View>
+                  )}
+                </View>
+
+                {/* Zen timer */}
+                {isZenMode && (
+                  <View style={styles.landscapeTimerWrap}>
+                    <Timer />
+                  </View>
+                )}
+
+                {/* Spacer pushes action buttons to center */}
                 <View style={{ flex: 1 }} />
-                {toolbar}
+
+                {/* Action buttons — vertical column */}
+                <View style={styles.rpActionCol}>
+                  <TouchableOpacity
+                    style={[styles.rpBtn, { backgroundColor: uiTheme.bgElevated }, !canUndo() && { opacity: 0.35 }]}
+                    onPress={() => undo()} disabled={!canUndo() || isPuzzleMode} activeOpacity={0.75}>
+                    <Text style={[styles.rpBtnIcon, { color: uiTheme.text }]}>↩</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.rpBtn, { backgroundColor: uiTheme.bgElevated }, !canRedo() && { opacity: 0.35 }]}
+                    onPress={() => redo()} disabled={!canRedo() || isPuzzleMode} activeOpacity={0.75}>
+                    <Text style={[styles.rpBtnIcon, { color: uiTheme.text }]}>↪</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.rpBtn, { backgroundColor: uiTheme.bgElevated }]}
+                    onPress={() => openPanel('history')} activeOpacity={0.75}>
+                    <Text style={[styles.rpBtnIcon, { color: uiTheme.text }]}>📜</Text>
+                  </TouchableOpacity>
+                  {!isPuzzleMode && !isGameOver && (
+                    <TouchableOpacity
+                      style={[styles.rpBtn, styles.drawBtnDynamic, { backgroundColor: uiTheme.bgElevated }]}
+                      onPress={() => offerDraw()} activeOpacity={0.75}>
+                      <Text style={[styles.rpBtnIcon, { color: uiTheme.text }]}>🤝</Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    style={[styles.rpBtn, { backgroundColor: uiTheme.bgElevated, borderWidth: 1.5, borderColor: '#E5989B' }]}
+                    onPress={() => setScreen('home')} activeOpacity={0.75}>
+                    <Text style={[styles.rpBtnIcon, { color: '#E5989B' }]}>⚑</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {/* Spacer below buttons */}
+                <View style={{ flex: 1 }} />
+
+                {/* Divider */}
+                <View style={[styles.rpDivider, { backgroundColor: uiTheme.border }]} />
+
+                {/* WHITE player card — bottom */}
+                {makePlayerCard(whitePlayerName, 'White', currentTurn === 'w' && !isGameOver)}
               </View>
             </>
           ) : (
@@ -789,7 +885,6 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingVertical: spacing.sm,
   },
   boardShell: {
     alignItems: 'center',
@@ -822,13 +917,115 @@ const styles = StyleSheet.create({
 
   // ── Landscape split ──────────────────────────────────────────────────────────
   landscapeLeft: {
+    flex: 4,
     justifyContent: 'center',
     alignItems: 'center',
   },
   landscapeRight: {
     flex: 1,
-    justifyContent: 'space-between',
+    flexDirection: 'column',
     paddingVertical: spacing.sm,
+    paddingLeft: spacing.sm,
+    alignItems: 'stretch',
+  },
+
+  // ── Compact player card (landscape right panel) ───────────────────────────
+  playerCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    borderWidth: 1.5,
+    borderRadius: borderRadius.md,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    overflow: 'hidden',
+  },
+  activeSideStrip: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 3,
+    borderTopLeftRadius: borderRadius.md,
+    borderBottomLeftRadius: borderRadius.md,
+  },
+  playerAvatar: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  playerAvatarText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  playerName: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.2,
+    flexShrink: 1,
+  },
+  playerColor: {
+    fontSize: 10,
+    fontWeight: '500',
+  },
+
+  // ── Right panel internals ─────────────────────────────────────────────────
+  rpDivider: {
+    height: 1,
+    marginVertical: spacing.xs,
+    opacity: 0.4,
+  },
+  rpStatusRow: {
+    alignItems: 'center',
+    paddingVertical: spacing.xs,
+  },
+  rpBadge: {
+    borderRadius: borderRadius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+  },
+  rpBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  rpActionCol: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: spacing.xs,
+  },
+  rpBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: borderRadius.sm,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  rpBtnIcon: {
+    fontSize: 16,
+  },
+  landscapeTimerWrap: {
+    alignItems: 'center',
+    marginVertical: spacing.xs,
+  },
+
+  // Legacy (kept for portrait toolbar)
+  gameBadgeRow: {
+    alignItems: 'flex-start',
+    paddingHorizontal: spacing.xs,
+  },
+  actionColumn: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.xs,
   },
 
   // ── Bottom sheet ─────────────────────────────────────────────────────────────
